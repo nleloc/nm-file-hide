@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>NM File Hide</title>
+		<link rel="stylesheet" href="./styles.css" type="text/css" />
+	</head>
+
+	<body class="body-content">
+		<header class="app-header">
+			<div class="header-inner">
+				<span class="title">NM File Hide</span>
+			</div>
+		</header>
+
+		<main class="page-content preload-hidden">
+			<section class="ui-section">
+				<p class="section-label">Status</p>
+				<div class="card-group">
+					<div class="card-row" id="nm-status">
+						<div class="card-row__body">
+							<span class="card-row__title">NoMount Version</span>
+							<span class="card-row__sub" id="nm-version-text">Checking...</span>
+							<span class="card-row__sub" id="nm-rules-text"></span>
+						</div>
+						<span class="rule-chip card-row__tag--secondary" id="nm-status-badge">Checking</span>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row status-note-row">
+						<span class="status-note-icon" aria-hidden="true">i</span>
+						<span class="card-row__sub">We can't tell the difference between NMFH whiteout rules and other modules, so this count reflects all active whiteouts.</span>
+					</div>
+				</div>
+			</section>
+
+			<section class="ui-section">
+				<p class="section-label">Paths hiding</p>
+				<div class="card-group">
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Apply to all user apps</span>
+							<span class="card-row__sub" id="paths-hiding-scope-sub">UID 10000-19999</span>
+						</div>
+						<md-switch icons id="paths_hiding_all_user_apps"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row hidden" id="paths-hiding-uid-row">
+						<div class="field-stack">
+							<md-outlined-text-field
+								id="paths_hiding_uids_field"
+								label="Target packages, UIDs, or ranges"
+								placeholder="com.vnid, 10256, 10100-10200"
+								supporting-text="Comma-separated package names, UIDs, start-end ranges, or 'all'"
+							></md-outlined-text-field>
+							<div class="btn-row">
+								<md-outlined-button id="pick_paths_apps_btn">Pick apps</md-outlined-button>
+								<md-filled-button id="save_paths_hiding_uids_btn">Save</md-filled-button>
+							</div>
+						</div>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Hide custom recovery</span>
+							<span class="card-row__sub">(OPT-IN) TWRP, OrangeFox, /data/recovery, install-recovery.sh</span>
+						</div>
+						<md-switch icons id="hide_custom_recovery"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Hide non-standard /sdcard</span>
+							<span class="card-row__sub">(OPT-IN) Non-standard folders in /storage/emulated/0</span>
+						</div>
+						<md-switch icons id="paths_hiding__non_standard_sdcard"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Hide non-standard /sdcard/Android</span>
+							<span class="card-row__sub">(OPT-IN) Keeps only data, media, obb</span>
+						</div>
+						<md-switch icons id="paths_hiding__non_standard_sdcard_android"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Hide /data/local/tmp</span>
+							<span class="card-row__sub">(OPT-IN) Entries inside /data/local/tmp</span>
+						</div>
+						<md-switch icons id="paths_hiding__data_local_tmp"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+				</div>
+			</section>
+
+			<section class="ui-section">
+				<p class="section-label">Custom ROM</p>
+				<div class="card-group">
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Apply to all user apps</span>
+							<span class="card-row__sub" id="custom-rom-scope-sub">UID 10000-19999</span>
+						</div>
+						<md-switch icons id="custom_rom_all_user_apps"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row hidden" id="custom-rom-uid-row">
+						<div class="field-stack">
+							<md-outlined-text-field
+								id="custom_rom_uids_field"
+								label="Target packages, UIDs, or ranges"
+								placeholder="com.vnid, 10256, 10100-10200"
+								supporting-text="Comma-separated package names, UIDs, start-end ranges, or 'all'"
+							></md-outlined-text-field>
+							<div class="btn-row">
+								<md-outlined-button id="pick_rom_apps_btn">Pick apps</md-outlined-button>
+								<md-filled-button id="save_custom_rom_uids_btn">Save</md-filled-button>
+							</div>
+						</div>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Hide custom ROM paths</span>
+							<span class="card-row__sub">Hide common custom ROM paths</span>
+						</div>
+						<md-switch icons id="hide_custom_rom_paths"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Hide more paths</span>
+							<span class="card-row__sub">Might not be useful (/data/misc, /data/dalvik-cache, /data/resource-cache)</span>
+						</div>
+						<md-switch icons id="hide_custom_rom_paths_2"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Hide /system/addon.d</span>
+						</div>
+						<md-switch icons id="hide_addon_d"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Hide LineageOS strings</span>
+							<span class="card-row__sub">Sanitize sepolicy.cil, file_contexts, Updater.xml</span>
+						</div>
+						<md-switch icons id="hide_lineage_strings"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Hide LineageOS *.rc</span>
+							<span class="card-row__sub">Might not work as expected, im too lazy to fix it</span>
+						</div>
+						<md-switch icons id="hide_lineage_rc"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Spoof libstagefright.so</span>
+							<span class="card-row__sub">Add a rule redirect to an empty file</span>
+						</div>
+						<md-switch icons id="spoof_libstagefright"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Remove custom ROM props</span>
+						</div>
+						<md-switch icons id="rom_props"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Remove PIF props</span>
+						</div>
+						<md-switch icons id="pif_props"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+				</div>
+			</section>
+
+			<section class="ui-section">
+				<p class="section-label">Custom whiteouts</p>
+				<div class="card-group sus-card">
+					<div class="card-row">
+						<div class="field-stack">
+							<md-outlined-text-field
+								id="custom_whiteout_text_field"
+								type="textarea"
+								rows="7"
+								label="Paths to hide"
+								placeholder="/storage/emulated/0/TWRP&#10;/data/local/tmp/tool com.vnid"
+								supporting-text="<vpath> [pkg | uid | start-end | all] [!excl] (default: 10000-19999)"
+							></md-outlined-text-field>
+							<div class="btn-row">
+								<md-outlined-button id="custom_rules_save_btn">Save</md-outlined-button>
+								<md-filled-button id="custom_rules_apply_btn">Save &amp; apply</md-filled-button>
+							</div>
+						</div>
+					</div>
+				</div>
+			</section>
+
+			<section class="ui-section">
+				<p class="section-label">Settings</p>
+				<div class="card-group">
+					<div class="card-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Logs</span>
+							<span class="card-row__sub">Search with logcat -s nmfh</span>
+						</div>
+						<md-switch icons id="nmfh_logs"></md-switch>
+						<md-ripple></md-ripple>
+					</div>
+
+					<div class="card-row">
+						<div class="btn-row">
+							<md-filled-tonal-button id="apply_now_btn">Apply now</md-filled-tonal-button>
+							<md-outlined-button id="reset_settings">Reset</md-outlined-button>
+						</div>
+					</div>
+				</div>
+
+				<div class="card-group logs-card">
+					<div class="card-row logs-header-row">
+						<div class="card-row__body">
+							<span class="card-row__title">Log output</span>
+						</div>
+						<div class="btn-row btn-row--right">
+							<md-text-button id="clear_logs_btn">Clear</md-text-button>
+							<md-text-button id="refresh_logs_btn">Refresh</md-text-button>
+						</div>
+					</div>
+					<div class="mono-block enabled-config" id="logs">No logs yet.</div>
+				</div>
+			</section>
+
+			<section class="ui-section">
+				<div class="section-header">
+					<p class="section-label">
+						Whiteout rules
+						<span class="item-version section-count" id="rules-count">0</span>
+					</p>
+					<md-outlined-button id="refresh-rules-btn">Refresh</md-outlined-button>
+				</div>
+
+				<div class="card-group">
+					<div class="card-row rules-toolbar-row">
+						<div class="field-stack">
+							<md-outlined-text-field id="rules-search" label="Filter path or UID" placeholder="/storage/emulated/0, 10000..."></md-outlined-text-field>
+						</div>
+					</div>
+
+					<div id="active-rules-list" class="rules-list">
+						<div class="card-row">
+							<div class="card-row__body">
+								<span class="card-row__sub">Loading...</span>
+							</div>
+						</div>
+					</div>
+
+					<div class="card-row rules-more-row hidden" id="rules-more-row">
+						<div class="btn-row">
+							<md-outlined-button id="rules-toggle-more-btn">Show all</md-outlined-button>
+						</div>
+					</div>
+				</div>
+			</section>
+		</main>
+
+		<md-dialog id="reset-dialog">
+			<div slot="headline">Reset settings</div>
+			<form slot="content" id="reset-form" method="dialog">Restore default config values?</form>
+			<div slot="actions">
+				<md-text-button form="reset-form" value="cancel">Cancel</md-text-button>
+				<md-text-button form="reset-form" value="confirm">Reset</md-text-button>
+			</div>
+		</md-dialog>
+
+		<md-dialog id="app-picker-dialog">
+			<div slot="headline">Select target apps</div>
+			<div slot="content" class="app-picker-content">
+				<md-outlined-text-field id="app-picker-search" label="Search app or package" placeholder="Name, package, or UID"></md-outlined-text-field>
+				<div id="app-picker-list" class="app-picker-list">Loading...</div>
+			</div>
+			<div slot="actions">
+				<md-text-button id="app-picker-cancel">Cancel</md-text-button>
+				<md-filled-button id="app-picker-confirm">Use selected</md-filled-button>
+			</div>
+		</md-dialog>
+
+		<script type="module" src="./script.js"></script>
+	</body>
+</html>
