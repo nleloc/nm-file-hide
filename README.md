@@ -1,6 +1,6 @@
-# NoMount file hide
+# NoMount File Hide
 
-An addon to hide files via NoMount
+An addon for NoMount to hide files, paths, and custom ROM traces.
 
 ## Requirements
 
@@ -11,7 +11,7 @@ An addon to hide files via NoMount
 ## Credits
 
 - [NoMount](https://github.com/maxsteeel/nomount): Provides kernel-level VFS path redirection
-- [BRENE](https://github.com/rrr333nnn333/BRENE): Original Module / WebUI
+- [bindhosts](https://github.com/bindhosts/bindhosts): WebUI design & layout inspiration
 - [KernelSU](https://github.com/tiann/KernelSU) / [APatch](https://github.com/bmax121/APatch): Powerful root solutions
 
 ## Disclaimer
@@ -21,6 +21,4 @@ An addon to hide files via NoMount
 
 ## License
 
-NMFH is licensed under [AGPL 3.0](./LICENSE). You can read more about it on [Open Source Initiative](https://opensource.org/licenses/AGPL-3.0).
-
-Same LICENSE as BRENE as this is a fork of BRENE, i want to use WTFPL LICENSE instead but well :p
+NMFH is licensed under [MIT LICENSE](./LICENSE).
