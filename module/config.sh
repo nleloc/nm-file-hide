@@ -1,7 +1,7 @@
 # Paths Hiding Scope
-# 1 = apply to all user apps (10000-19999)
+# 1 = apply to all user apps (10000-19999), exclude input
 # 0 = apply only to package names / UIDs / ranges listed in config_paths_hiding_uids
-config_paths_hiding_all_user_apps=1
+config_paths_hiding_blacklist_mode=1
 config_paths_hiding_uids=''
 
 # Paths Hiding
@@ -11,9 +11,9 @@ config_paths_hiding__non_standard_sdcard_android=0
 config_hide_custom_recovery=0
 
 # Custom ROM Hiding Scope
-# 1 = apply to all user apps (10000-19999)
+# 1 = apply to all user apps (10000-19999), exclude input
 # 0 = apply only to package names / UIDs / ranges listed in config_custom_rom_uids
-config_custom_rom_all_user_apps=1
+config_custom_rom_blacklist_mode=1
 config_custom_rom_uids=''
 
 # Custom ROM Hiding
