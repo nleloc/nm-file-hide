@@ -2,311 +2,495 @@
 <html lang="en">
 	<head>
 		<meta charset="UTF-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+		<meta name="description" content="NM File Hide - NoMount addon to hide files and paths" />
 		<title>NM File Hide</title>
 		<link rel="stylesheet" href="./styles.css" type="text/css" />
 	</head>
 
-	<body class="body-content">
-		<header class="app-header">
-			<div class="header-inner">
-				<span class="title">NM File Hide</span>
+	<body>
+		<!-- Header -->
+		<header class="header" unresolved>
+			<div class="title-container">
+				<h1 id="title">NM File Hide</h1>
+				<span id="version-text"></span>
+			</div>
+			<div class="header-actions">
+				<button type="button" class="header-btn header-icon-btn ripple-host" id="copy-logs-btn" title="Copy logs" aria-label="Copy logs">
+					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M360-240q-33 0-56.5-23.5T280-320v-480q0-33 23.5-56.5T360-880h360q33 0 56.5 23.5T800-800v480q0 33-23.5 56.5T720-240H360Zm0-80h360v-480H360v480ZM200-80q-33 0-56.5-23.5T120-160v-560h80v560h440v80H200Zm160-240v-480 480Z"/></svg>
+				</button>
+				<button type="button" class="header-btn header-icon-btn ripple-host" id="save-logs-btn" title="Save logs to Download" aria-label="Save logs">
+					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M840-680v480q0 33-23.5 56.5T760-120H200q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h480l160 160Zm-80 34L646-760H200v560h560v-446ZM565-275q35-35 35-85t-35-85q-35-35-85-35t-85 35q-35 35-35 85t35 85q35 35 85 35t85-35ZM240-560h360v-160H240v160Zm-40-86v446-560 114Z"/></svg>
+				</button>
 			</div>
 		</header>
 
-		<main class="page-content preload-hidden">
-			<section class="ui-section">
-				<p class="section-label">Status</p>
-				<div class="card-group">
-					<div class="card-row" id="nm-status">
-						<div class="card-row__body">
-							<span class="card-row__title">NoMount Version</span>
-							<span class="card-row__sub" id="nm-version-text">Checking...</span>
-							<span class="card-row__sub" id="nm-rules-text"></span>
+		<!-- Content Views -->
+		<main class="content" id="content-container" unresolved>
+			<!-- HOME -->
+			<section class="page-view" id="page-home" data-active="true">
+				<div class="body-fill">
+					<div class="box" id="status-box">
+						<div class="status-top">
+							<h2>NoMount status</h2>
+							<span class="status-chip" id="status-chip">Checking</span>
 						</div>
-						<span class="rule-chip card-row__tag--secondary" id="nm-status-badge">Checking</span>
-						<md-ripple></md-ripple>
+						<p id="status-text">Version: Checking...</p>
 					</div>
 
-					<div class="card-row status-note-row">
-						<span class="status-note-icon" aria-hidden="true">i</span>
-						<span class="card-row__sub">We can't tell the difference between NMFH whiteout rules and other modules, so this count reflects all active whiteouts.</span>
-					</div>
-				</div>
-			</section>
-
-			<section class="ui-section">
-				<p class="section-label">Paths hiding</p>
-				<div class="card-group">
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Apply to all user apps</span>
-							<span class="card-row__sub" id="paths-hiding-scope-sub">UID 10000-19999</span>
+					<div class="box" id="rules-box">
+						<div class="box-header-row">
+							<h2>
+								Active whiteout rules
+								<span class="count-pill" id="rules-count">0</span>
+							</h2>
+							<button type="button" class="box-icon-btn ripple-host" id="refresh-rules-btn" title="Refresh rules" aria-label="Refresh rules">
+								<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-160q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-690v-110h80v280H520v-80h168q-32-56-87.5-88T480-720q-100 0-170 70t-70 170q0 100 70 170t170 70q77 0 139-44t87-116h84q-28 106-114 173t-196 67Z"/></svg>
+							</button>
 						</div>
-						<md-switch icons id="paths_hiding_all_user_apps"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
 
-					<div class="card-row hidden" id="paths-hiding-uid-row">
-						<div class="field-stack">
-							<md-outlined-text-field
-								id="paths_hiding_uids_field"
-								label="Target packages, UIDs, or ranges"
-								placeholder="com.vnid, 10256, 10100-10200"
-								supporting-text="Comma-separated package names, UIDs, start-end ranges, or 'all'"
-							></md-outlined-text-field>
-							<div class="btn-row">
-								<md-outlined-button id="pick_paths_apps_btn">Pick apps</md-outlined-button>
-								<md-filled-button id="save_paths_hiding_uids_btn">Save</md-filled-button>
+						<div class="filter-tabs" id="rule-filter-tabs">
+							<button type="button" class="filter-chip ripple-host active" data-rule-tab="whiteout">
+								<span>Whiteouts</span>
+								<span class="filter-chip-count" id="tab-whiteout-count">0</span>
+							</button>
+							<button type="button" class="filter-chip ripple-host" data-rule-tab="redirect">
+								<span>NMFH Redirects</span>
+								<span class="filter-chip-count" id="tab-redirect-count">0</span>
+							</button>
+						</div>
+
+						<div class="search-box">
+							<input
+								class="query-input"
+								type="text"
+								id="rules-search"
+								placeholder="Filter path, UID, or app..."
+								autocapitalize="off"
+								autocomplete="off"
+								spellcheck="false"
+							/>
+							<button type="button" class="clear-btn" id="rules-clear-btn" aria-label="Clear filter">
+								<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg>
+							</button>
+							<button type="button" class="search-btn ripple-host" id="rules-search-btn" aria-label="Filter rules">
+								<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M784-120 532-372q-30 24-69 38t-83 14q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l252 252-56 56ZM380-400q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Z"/></svg>
+							</button>
+						</div>
+
+						<div class="rules-list-wrapper">
+							<div class="rules-list" id="active-rules-list">
+								<div class="empty-state"><span>Loading rules...</span></div>
 							</div>
 						</div>
 					</div>
 
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Hide custom recovery</span>
-							<span class="card-row__sub">(OPT-IN) TWRP, OrangeFox, /data/recovery, install-recovery.sh</span>
-						</div>
-						<md-switch icons id="hide_custom_recovery"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
-
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Hide non-standard /sdcard</span>
-							<span class="card-row__sub">(OPT-IN) Non-standard folders in /storage/emulated/0</span>
-						</div>
-						<md-switch icons id="paths_hiding__non_standard_sdcard"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
-
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Hide non-standard /sdcard/Android</span>
-							<span class="card-row__sub">(OPT-IN) Keeps only data, media, obb</span>
-						</div>
-						<md-switch icons id="paths_hiding__non_standard_sdcard_android"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
-
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Hide /data/local/tmp</span>
-							<span class="card-row__sub">(OPT-IN) Entries inside /data/local/tmp</span>
-						</div>
-						<md-switch icons id="paths_hiding__data_local_tmp"></md-switch>
-						<md-ripple></md-ripple>
+					<div class="action-footer">
+						<button type="button" class="m3-btn m3-btn--danger ripple-host" id="remove-rules-btn">
+							<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/></svg>
+							<span>Remove rules now</span>
+						</button>
 					</div>
 				</div>
 			</section>
 
-			<section class="ui-section">
-				<p class="section-label">Custom ROM</p>
-				<div class="card-group">
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Apply to all user apps</span>
-							<span class="card-row__sub" id="custom-rom-scope-sub">UID 10000-19999</span>
-						</div>
-						<md-switch icons id="custom_rom_all_user_apps"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
+			<!-- OPTIONS tab -->
+			<section class="page-view" id="page-toggles" data-active="false">
+				<div class="body-scroll">
+					<div class="box control-panel">
+						<h3>Paths hiding</h3>
+						<div class="box-content">
+							<div class="list-item is-clickable ripple-host" data-switch="paths_hiding_blacklist_mode">
+								<div class="list-item-body">
+									<span class="list-item-title">Enable blacklist mode</span>
+									<span class="list-item-sub" id="paths-hiding-scope-sub">Working as Blacklist mode, rules apply to all user apps, excluding apps below</span>
+								</div>
+								<label class="m3-switch" aria-label="Enable blacklist mode for Paths Hiding">
+									<input type="checkbox" id="paths_hiding_blacklist_mode" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
 
-					<div class="card-row hidden" id="custom-rom-uid-row">
-						<div class="field-stack">
-							<md-outlined-text-field
-								id="custom_rom_uids_field"
-								label="Target packages, UIDs, or ranges"
-								placeholder="com.vnid, 10256, 10100-10200"
-								supporting-text="Comma-separated package names, UIDs, start-end ranges, or 'all'"
-							></md-outlined-text-field>
-							<div class="btn-row">
-								<md-outlined-button id="pick_rom_apps_btn">Pick apps</md-outlined-button>
-								<md-filled-button id="save_custom_rom_uids_btn">Save</md-filled-button>
+							<div class="list-item field-item" id="paths-hiding-uid-row">
+								<textarea
+									class="m3-textarea m3-textarea--scope"
+									id="paths_hiding_uids_field"
+									rows="3"
+									placeholder="Excluded apps' package name / UIDs / ranges"
+									autocapitalize="off"
+									spellcheck="false"
+								></textarea>
+								<div class="btn-row">
+									<button type="button" class="m3-btn m3-btn--tonal ripple-host" id="pick_paths_apps_btn">Pick apps</button>
+									<button type="button" class="m3-btn m3-btn--filled ripple-host" id="save_paths_hiding_uids_btn">Save</button>
+								</div>
+							</div>
+
+							<div class="list-item is-clickable ripple-host" data-switch="hide_custom_recovery">
+								<div class="list-item-body">
+									<span class="list-item-title">Hide custom recovery</span>
+									<span class="list-item-sub">TWRP, OFox, PBRP, /data/recovery, install-recovery.sh</span>
+								</div>
+								<label class="m3-switch" aria-label="Hide custom recovery">
+									<input type="checkbox" id="hide_custom_recovery" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
+
+							<div class="list-item is-clickable ripple-host" data-switch="paths_hiding__non_standard_sdcard">
+								<div class="list-item-body">
+									<span class="list-item-title">Hide non-standard /sdcard</span>
+									<span class="list-item-sub">Non-standard folders in /storage/emulated/0</span>
+								</div>
+								<label class="m3-switch" aria-label="Hide non-standard sdcard">
+									<input type="checkbox" id="paths_hiding__non_standard_sdcard" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
+
+							<div class="list-item is-clickable ripple-host" data-switch="paths_hiding__non_standard_sdcard_android">
+								<div class="list-item-body">
+									<span class="list-item-title">Hide non-standard /sdcard/Android</span>
+									<span class="list-item-sub">Keeps only data, media, obb</span>
+								</div>
+								<label class="m3-switch" aria-label="Hide non-standard sdcard Android">
+									<input type="checkbox" id="paths_hiding__non_standard_sdcard_android" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
+
+							<div class="list-item is-clickable ripple-host" data-switch="paths_hiding__data_local_tmp">
+								<div class="list-item-body">
+									<span class="list-item-title">Hide /data/local/tmp</span>
+									<span class="list-item-sub">All entries (including dotfiles) inside /data/local/tmp</span>
+								</div>
+								<label class="m3-switch" aria-label="Hide /data/local/tmp">
+									<input type="checkbox" id="paths_hiding__data_local_tmp" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
 							</div>
 						</div>
 					</div>
 
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Hide custom ROM paths</span>
-							<span class="card-row__sub">Hide common custom ROM paths</span>
-						</div>
-						<md-switch icons id="hide_custom_rom_paths"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
-
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Hide more paths</span>
-							<span class="card-row__sub">Might not be useful (/data/misc, /data/dalvik-cache, /data/resource-cache)</span>
-						</div>
-						<md-switch icons id="hide_custom_rom_paths_2"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
-
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Hide /system/addon.d</span>
-						</div>
-						<md-switch icons id="hide_addon_d"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
-
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Hide LineageOS strings</span>
-							<span class="card-row__sub">Sanitize sepolicy.cil, file_contexts, Updater.xml</span>
-						</div>
-						<md-switch icons id="hide_lineage_strings"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
-
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Hide LineageOS *.rc</span>
-							<span class="card-row__sub">Might not work as expected, im too lazy to fix it</span>
-						</div>
-						<md-switch icons id="hide_lineage_rc"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
-
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Spoof libstagefright.so</span>
-							<span class="card-row__sub">Add a rule redirect to an empty file</span>
-						</div>
-						<md-switch icons id="spoof_libstagefright"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
-
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Remove custom ROM props</span>
-						</div>
-						<md-switch icons id="rom_props"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
-
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Remove PIF props</span>
-						</div>
-						<md-switch icons id="pif_props"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
-				</div>
-			</section>
-
-			<section class="ui-section">
-				<p class="section-label">Custom whiteouts</p>
-				<div class="card-group sus-card">
-					<div class="card-row">
-						<div class="field-stack">
-							<md-outlined-text-field
-								id="custom_whiteout_text_field"
-								type="textarea"
-								rows="7"
-								label="Paths to hide"
-								placeholder="/storage/emulated/0/TWRP&#10;/data/local/tmp/tool com.vnid"
-								supporting-text="<vpath> [pkg | uid | start-end | all] [!excl] (default: 10000-19999)"
-							></md-outlined-text-field>
-							<div class="btn-row">
-								<md-outlined-button id="custom_rules_save_btn">Save</md-outlined-button>
-								<md-filled-button id="custom_rules_apply_btn">Save &amp; apply</md-filled-button>
+					<!-- Custom ROM Hiding -->
+					<div class="box control-panel">
+						<h3>Custom ROM traces</h3>
+						<div class="box-content">
+							<div class="list-item is-clickable ripple-host" data-switch="custom_rom_blacklist_mode">
+								<div class="list-item-body">
+									<span class="list-item-title">Enable blacklist mode</span>
+									<span class="list-item-sub" id="custom-rom-scope-sub">Working as Blacklist mode, rules apply to all user apps, excluding apps below</span>
+								</div>
+								<label class="m3-switch" aria-label="Enable blacklist mode for Custom ROM">
+									<input type="checkbox" id="custom_rom_blacklist_mode" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
 							</div>
-						</div>
-					</div>
-				</div>
-			</section>
 
-			<section class="ui-section">
-				<p class="section-label">Settings</p>
-				<div class="card-group">
-					<div class="card-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Logs</span>
-							<span class="card-row__sub">Search with logcat -s nmfh</span>
-						</div>
-						<md-switch icons id="nmfh_logs"></md-switch>
-						<md-ripple></md-ripple>
-					</div>
+							<div class="list-item field-item" id="custom-rom-uid-row">
+								<textarea
+									class="m3-textarea m3-textarea--scope"
+									id="custom_rom_uids_field"
+									rows="3"
+									placeholder="Excluded apps' package name / UIDs / ranges"
+									autocapitalize="off"
+									spellcheck="false"
+								></textarea>
+								<div class="btn-row">
+									<button type="button" class="m3-btn m3-btn--tonal ripple-host" id="pick_rom_apps_btn">Pick apps</button>
+									<button type="button" class="m3-btn m3-btn--filled ripple-host" id="save_custom_rom_uids_btn">Save</button>
+								</div>
+							</div>
 
-					<div class="card-row">
-						<div class="btn-row">
-							<md-filled-tonal-button id="apply_now_btn">Apply now</md-filled-tonal-button>
-							<md-outlined-button id="reset_settings">Reset</md-outlined-button>
-						</div>
-					</div>
-				</div>
+							<div class="list-item is-clickable ripple-host" data-switch="hide_custom_rom_paths">
+								<div class="list-item-body">
+									<span class="list-item-title">Hide custom ROM paths</span>
+									<span class="list-item-sub">Whiteout common custom ROM files</span>
+								</div>
+								<label class="m3-switch" aria-label="Hide custom ROM paths">
+									<input type="checkbox" id="hide_custom_rom_paths" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
 
-				<div class="card-group logs-card">
-					<div class="card-row logs-header-row">
-						<div class="card-row__body">
-							<span class="card-row__title">Log output</span>
-						</div>
-						<div class="btn-row btn-row--right">
-							<md-text-button id="clear_logs_btn">Clear</md-text-button>
-							<md-text-button id="refresh_logs_btn">Refresh</md-text-button>
-						</div>
-					</div>
-					<div class="mono-block enabled-config" id="logs">No logs yet.</div>
-				</div>
-			</section>
+							<div class="list-item is-clickable ripple-host" data-switch="hide_custom_rom_paths_2">
+								<div class="list-item-body">
+									<span class="list-item-title">Hide more paths</span>
+									<span class="list-item-sub">Hide extra files from /data/misc, /data/dalvik-cache, /data/resource-cache</span>
+								</div>
+								<label class="m3-switch" aria-label="Hide more custom ROM paths">
+									<input type="checkbox" id="hide_custom_rom_paths_2" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
 
-			<section class="ui-section">
-				<div class="section-header">
-					<p class="section-label">
-						Whiteout rules
-						<span class="item-version section-count" id="rules-count">0</span>
-					</p>
-					<md-outlined-button id="refresh-rules-btn">Refresh</md-outlined-button>
-				</div>
+							<div class="list-item is-clickable ripple-host" data-switch="hide_addon_d">
+								<div class="list-item-body">
+									<span class="list-item-title">Hide /system/addon.d</span>
+								</div>
+								<label class="m3-switch" aria-label="Hide /system/addon.d">
+									<input type="checkbox" id="hide_addon_d" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
 
-				<div class="card-group">
-					<div class="card-row rules-toolbar-row">
-						<div class="field-stack">
-							<md-outlined-text-field id="rules-search" label="Filter path or UID" placeholder="/storage/emulated/0, 10000..."></md-outlined-text-field>
-						</div>
-					</div>
+							<div class="list-item is-clickable ripple-host" data-switch="hide_lineage_strings">
+								<div class="list-item-body">
+									<span class="list-item-title">Hide LineageOS strings</span>
+									<span class="list-item-sub">Sanitize sepolicy.cil, file_contexts, Updater.xml</span>
+								</div>
+								<label class="m3-switch" aria-label="Hide LineageOS strings">
+									<input type="checkbox" id="hide_lineage_strings" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
 
-					<div id="active-rules-list" class="rules-list">
-						<div class="card-row">
-							<div class="card-row__body">
-								<span class="card-row__sub">Loading...</span>
+							<div class="list-item is-clickable ripple-host" data-switch="hide_lineage_rc">
+								<div class="list-item-body">
+									<span class="list-item-title">Hide LineageOS *.rc</span>
+									<span class="list-item-sub">[MIGHT NOT WORK] Sanitize init *.rc files containing LineageOS strings</span>
+								</div>
+								<label class="m3-switch" aria-label="Hide LineageOS rc strings">
+									<input type="checkbox" id="hide_lineage_rc" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
+
+							<div class="list-item is-clickable ripple-host" data-switch="spoof_libstagefright">
+								<div class="list-item-body">
+									<span class="list-item-title">Spoof libstagefright.so</span>
+									<span class="list-item-sub">[MIGHT NOT WORK] Redirect /system/lib64/libstagefright.so to an empty file</span>
+								</div>
+								<label class="m3-switch" aria-label="Spoof libstagefright.so">
+									<input type="checkbox" id="spoof_libstagefright" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
+
+							<div class="list-item is-clickable ripple-host" data-switch="rom_props">
+								<div class="list-item-body">
+									<span class="list-item-title">Remove custom ROM props</span>
+									<span class="list-item-sub">Delete custom ROM props</span>
+								</div>
+								<label class="m3-switch" aria-label="Remove custom ROM props">
+									<input type="checkbox" id="rom_props" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
+
+							<div class="list-item is-clickable ripple-host" data-switch="pif_props">
+								<div class="list-item-body">
+									<span class="list-item-title">Remove PIF props</span>
+									<span class="list-item-sub">Delete pihook, pixelprops, and spoof properties</span>
+								</div>
+								<label class="m3-switch" aria-label="Remove PIF props">
+									<input type="checkbox" id="pif_props" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
 							</div>
 						</div>
 					</div>
 
-					<div class="card-row rules-more-row hidden" id="rules-more-row">
-						<div class="btn-row">
-							<md-outlined-button id="rules-toggle-more-btn">Show all</md-outlined-button>
+					<!-- Custom Whiteouts -->
+					<div class="box control-panel">
+						<h3>Custom whiteouts</h3>
+						<div class="box-content">
+							<div class="list-item field-item">
+								<textarea
+									class="m3-textarea"
+									id="custom_whiteout_text_field"
+									rows="5"
+                  placeholder="# Example:&#10;/storage/emulated/0/sus_file&#10;/data/local/tmp/trash 10367&#10;/product/sus_file com.mmb.bank"
+									autocapitalize="off"
+									spellcheck="false"
+								></textarea>
+								<span class="field-hint">&lt;path&gt; [pkg | uid | start-end | all] [!exclusion]<br />(default: 10000-19999)</span>
+								<div class="btn-row">
+									<button type="button" class="m3-btn m3-btn--tonal ripple-host" id="custom_rules_save_btn">Save list</button>
+								</div>
+							</div>
 						</div>
+					</div>
+
+					<div class="action-footer">
+						<button type="button" class="m3-btn m3-btn--danger ripple-host" id="reset-btn">
+							<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-160q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-690v-110h80v280H520v-80h168q-32-56-87.5-88T480-720q-100 0-170 70t-70 170q0 100 70 170t170 70q77 0 139-44t87-116h84q-28 106-114 173t-196 67Z"/></svg>
+							<span>Reset</span>
+						</button>
+					</div>
+
+					<div class="placeholder"></div>
+				</div>
+			</section>
+
+			<!-- LOGS -->
+			<section class="page-view" id="page-logs" data-active="false">
+				<div class="body-fill">
+					<div class="box control-panel">
+						<div class="box-content">
+							<div class="list-item is-clickable ripple-host" data-switch="nmfh_logs">
+								<div class="list-item-body">
+									<span class="list-item-title">Enable Logs</span>
+									<span class="list-item-sub">Search with logcat -s nmfh</span>
+								</div>
+								<label class="m3-switch" aria-label="Enable logs">
+									<input type="checkbox" id="nmfh_logs" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
+						</div>
+					</div>
+
+					<div class="box" id="logs-box">
+						<div class="box-header-row">
+							<h2>
+								Log Output
+								<span class="count-pill" id="logs-count">0</span>
+							</h2>
+							<div class="logs-toolbar-btns">
+								<button type="button" class="box-icon-btn ripple-host" id="refresh-logs-btn" title="Refresh logs" aria-label="Refresh logs">
+									<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-160q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-690v-110h80v280H520v-80h168q-32-56-87.5-88T480-720q-100 0-170 70t-70 170q0 100 70 170t170 70q77 0 139-44t87-116h84q-28 106-114 173t-196 67Z"/></svg>
+								</button>
+							</div>
+						</div>
+
+						<div class="search-box">
+							<input
+								class="query-input"
+								type="text"
+								id="logs-search"
+								placeholder="Filter logs..."
+								autocapitalize="off"
+								autocomplete="off"
+								spellcheck="false"
+							/>
+							<button type="button" class="clear-btn" id="logs-clear-search-btn" aria-label="Clear log filter">
+								<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg>
+							</button>
+							<button type="button" class="search-btn ripple-host" id="logs-search-btn" aria-label="Filter logs">
+								<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M784-120 532-372q-30 24-69 38t-83 14q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l252 252-56 56ZM380-400q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Z"/></svg>
+							</button>
+						</div>
+
+						<div class="logs-terminal" id="logs-output">No logs yet.</div>
 					</div>
 				</div>
 			</section>
 		</main>
 
-		<md-dialog id="reset-dialog">
-			<div slot="headline">Reset settings</div>
-			<form slot="content" id="reset-form" method="dialog">Restore default config values?</form>
-			<div slot="actions">
-				<md-text-button form="reset-form" value="cancel">Cancel</md-text-button>
-				<md-text-button form="reset-form" value="confirm">Reset</md-text-button>
+		<!-- Snackbar Prompt -->
+		<div class="prompt-container" unresolved>
+			<div class="prompt" id="prompt" role="status" aria-live="polite">
+				<span class="prompt-text" id="prompt-text"></span>
 			</div>
-		</md-dialog>
+		</div>
 
-		<md-dialog id="app-picker-dialog">
-			<div slot="headline">Select target apps</div>
-			<div slot="content" class="app-picker-content">
-				<md-outlined-text-field id="app-picker-search" label="Search app or package" placeholder="Name, package, or UID"></md-outlined-text-field>
-				<div id="app-picker-list" class="app-picker-list">Loading...</div>
+		<!-- Floating Apply Button (bindhosts FAB style) -->
+		<div class="fab-container" id="apply-fab" unresolved>
+			<button type="button" class="m3-fab ripple-host" id="apply-btn">
+				<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M320-200v-560l440 280-440 280Z"/></svg>
+				<span>Apply</span>
+			</button>
+		</div>
+
+		<!-- Bottom Navigation Bar -->
+		<nav class="bottom-bar" aria-label="Primary navigation" unresolved>
+			<button type="button" class="bottom-bar-item" id="nav-home" data-page="home" selected>
+				<span class="bottom-bar-icon bottom-bar-icon--outline">
+					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M240-200h120v-240h240v240h120v-360L480-740 240-560v360Zm-80 80v-480l320-240 320 240v480H520v-240h-80v240H160Zm320-350Z"/></svg>
+				</span>
+				<span class="bottom-bar-icon bottom-bar-icon--filled">
+					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M160-120v-480l320-240 320 240v480H560v-280H400v280H160Z"/></svg>
+				</span>
+				<span class="bottom-bar-item-text">Home</span>
+			</button>
+
+			<button type="button" class="bottom-bar-item" id="nav-toggles" data-page="toggles">
+				<span class="bottom-bar-icon bottom-bar-icon--outline">
+					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="m370-80-16-128q-13-5-24.5-12T307-235l-119 50L78-375l103-78q-1-7-1-13.5v-27q0-6.5 1-13.5L78-585l110-190 119 50q11-8 23-15t24-12l16-128h220l16 128q13 5 24.5 12t22.5 15l119-50 110 190-103 78q1 7 1 13.5v27q0 6.5-2 13.5l103 78-110 190-118-50q-11 8-23 15t-24 12L590-80H370Zm70-80h79l14-106q31-8 57.5-23.5T639-327l99 41 39-68-86-65q5-14 7-29.5t2-31.5q0-16-2-31.5t-7-29.5l86-65-39-68-99 42q-22-23-48.5-38.5T533-694l-13-106h-79l-14 106q-31 8-57.5 23.5T321-633l-99-41-39 68 86 64q-5 15-7 30t-2 32q0 16 2 31t7 30l-86 65 39 68 99-42q22 23 48.5 38.5T427-266l13 106Zm42-180q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Zm-2-140Z"/></svg>
+				</span>
+				<span class="bottom-bar-icon bottom-bar-icon--filled">
+					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="m370-80-16-128q-13-5-24.5-12T307-235l-119 50L78-375l103-78q-1-7-1-13.5v-27q0-6.5 1-13.5L78-585l110-190 119 50q11-8 23-15t24-12l16-128h220l16 128q13 5 24.5 12t22.5 15l119-50 110 190-103 78q1 7 1 13.5v27q0 6.5-2 13.5l103 78-110 190-118-50q-11 8-23 15t-24 12L590-80H370Zm112-260q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Z"/></svg>
+				</span>
+				<span class="bottom-bar-item-text">Options</span>
+			</button>
+
+			<button type="button" class="bottom-bar-item" id="nav-logs" data-page="logs">
+				<span class="bottom-bar-icon bottom-bar-icon--outline">
+					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-280h280v-80H280v80Zm0-160h400v-80H280v80Zm0-160h400v-80H280v80Zm-80 480q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0-560v560-560Z"/></svg>
+				</span>
+				<span class="bottom-bar-icon bottom-bar-icon--filled">
+					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-280h280v-80H280v80Zm0-160h400v-80H280v80Zm0-160h400v-80H280v80Zm-80 480q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Z"/></svg>
+				</span>
+				<span class="bottom-bar-item-text">Logs</span>
+			</button>
+		</nav>
+
+		<!-- Remove Rules confirmation Dialog -->
+		<dialog class="m3-dialog" id="remove-rules-dialog">
+			<div class="dialog-inner">
+				<div class="dialog-headline">Remove NMFH rules</div>
+				<div class="dialog-content">
+					This does not affect other modules' rules, you can re-apply NMFH rules any time with Action button.
+				</div>
+				<div class="dialog-actions">
+					<button type="button" class="m3-btn m3-btn--text ripple-host" id="remove-rules-cancel-btn">Cancel</button>
+					<button type="button" class="m3-btn m3-btn--text-danger ripple-host" id="remove-rules-confirm-btn">Remove</button>
+				</div>
 			</div>
-			<div slot="actions">
-				<md-text-button id="app-picker-cancel">Cancel</md-text-button>
-				<md-filled-button id="app-picker-confirm">Use selected</md-filled-button>
+		</dialog>
+
+		<!-- Reset Confirmation Dialog -->
+		<dialog class="m3-dialog" id="reset-dialog">
+			<div class="dialog-inner">
+				<div class="dialog-headline">Reset</div>
+				<div class="dialog-content">
+					<p class="dialog-desc">Choose what to reset. Active rules won't change until you tap Apply.</p>
+					<div class="reset-options-list">
+						<label class="app-picker-item">
+							<input type="checkbox" id="reset-opt-config" checked />
+							<div class="app-picker-info">
+								<span class="app-picker-name">Options</span>
+								<span class="reset-option-sub">Restore default toggles and app scopes (keeps Logs setting)</span>
+							</div>
+						</label>
+						<label class="app-picker-item">
+							<input type="checkbox" id="reset-opt-custom" />
+							<div class="app-picker-info">
+								<span class="app-picker-name">Custom whiteouts</span>
+								<span class="reset-option-sub">Clear all entries in custom_whiteout.txt</span>
+							</div>
+						</label>
+					</div>
+				</div>
+				<div class="dialog-actions">
+					<button type="button" class="m3-btn m3-btn--text ripple-host" id="reset-cancel-btn">Cancel</button>
+					<button type="button" class="m3-btn m3-btn--text-danger ripple-host" id="reset-confirm-btn">Reset</button>
+				</div>
 			</div>
-		</md-dialog>
+		</dialog>
+
+		<!-- App Picker Dialog -->
+		<dialog class="m3-dialog" id="app-picker-dialog">
+			<div class="dialog-inner">
+				<div class="dialog-headline">Select target apps</div>
+				<div class="dialog-content">
+					<input
+						type="text"
+						class="m3-input"
+						id="app-picker-search"
+						placeholder="Search name, package, or UID..."
+						autocapitalize="off"
+						spellcheck="false"
+					/>
+					<div class="app-picker-list" id="app-picker-list">Loading...</div>
+				</div>
+				<div class="dialog-actions">
+					<button type="button" class="m3-btn m3-btn--text ripple-host" id="app-picker-cancel">Cancel</button>
+					<button type="button" class="m3-btn m3-btn--filled ripple-host" id="app-picker-confirm">Select</button>
+				</div>
+			</div>
+		</dialog>
 
 		<script type="module" src="./script.js"></script>
 	</body>

@@ -1,20 +1,36 @@
 import { exec, toast, listPackages, getPackagesInfo } from './assets/kernelsu.js'
-import './assets/mwc.js'
-
-document.querySelector('.preload-hidden')?.classList.remove('preload-hidden')
 
 const MODDIR = '/data/adb/modules/nmfh'
 const PERSISTENT_DIR = '/data/adb/nmfh'
 const NM_BIN = '/data/adb/modules/nomount/bin/nm'
-const RULES_PREVIEW_LIMIT = 5
-
-const shellQuote = (str) => `'${String(str).replace(/'/g, "'\\''")}'`
+const NM_BIN_UPDATE = '/data/adb/modules_update/nomount/bin/nm'
+const RULES_BATCH_SIZE = 30
 
 const PKG_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/
 
+const DEFAULT_CONFIG = {
+	config_paths_hiding_blacklist_mode: '1',
+	config_paths_hiding_uids: '',
+	config_paths_hiding__data_local_tmp: '0',
+	config_paths_hiding__non_standard_sdcard: '0',
+	config_paths_hiding__non_standard_sdcard_android: '0',
+	config_hide_custom_recovery: '0',
+	config_custom_rom_blacklist_mode: '1',
+	config_custom_rom_uids: '',
+	config_hide_custom_rom_paths: '0',
+	config_hide_custom_rom_paths_2: '0',
+	config_hide_addon_d: '0',
+	config_hide_lineage_strings: '0',
+	config_hide_lineage_rc: '0',
+	config_spoof_libstagefright: '0',
+	config_rom_props: '0',
+	config_pif_props: '0',
+	config_nmfh_logs: '0',
+}
+
 const SCOPE_GROUPS = [
 	{
-		switchId: 'paths_hiding_all_user_apps',
+		switchId: 'paths_hiding_blacklist_mode',
 		uidConfigKey: 'config_paths_hiding_uids',
 		rowId: 'paths-hiding-uid-row',
 		subId: 'paths-hiding-scope-sub',
@@ -23,7 +39,7 @@ const SCOPE_GROUPS = [
 		saveBtnId: 'save_paths_hiding_uids_btn',
 	},
 	{
-		switchId: 'custom_rom_all_user_apps',
+		switchId: 'custom_rom_blacklist_mode',
 		uidConfigKey: 'config_custom_rom_uids',
 		rowId: 'custom-rom-uid-row',
 		subId: 'custom-rom-scope-sub',
@@ -33,164 +49,314 @@ const SCOPE_GROUPS = [
 	},
 ]
 
-const toggleConfigs = [
-	{ id: 'paths_hiding_all_user_apps' },
-	{ id: 'hide_custom_recovery' },
-	{ id: 'paths_hiding__non_standard_sdcard' },
-	{ id: 'paths_hiding__non_standard_sdcard_android' },
-	{ id: 'paths_hiding__data_local_tmp' },
-	{ id: 'custom_rom_all_user_apps' },
-	{ id: 'hide_custom_rom_paths' },
-	{ id: 'hide_custom_rom_paths_2' },
-	{ id: 'hide_addon_d' },
-	{ id: 'hide_lineage_strings' },
-	{ id: 'hide_lineage_rc' },
-	{ id: 'spoof_libstagefright' },
-	{ id: 'rom_props' },
-	{ id: 'pif_props' },
-	{ id: 'nmfh_logs' },
+const TOGGLE_IDS = [
+	'paths_hiding_blacklist_mode',
+	'hide_custom_recovery',
+	'paths_hiding__non_standard_sdcard',
+	'paths_hiding__non_standard_sdcard_android',
+	'paths_hiding__data_local_tmp',
+	'custom_rom_blacklist_mode',
+	'hide_custom_rom_paths',
+	'hide_custom_rom_paths_2',
+	'hide_addon_d',
+	'hide_lineage_strings',
+	'hide_lineage_rc',
+	'spoof_libstagefright',
+	'rom_props',
+	'pif_props',
+	'nmfh_logs',
 ]
 
+// shared runtime state
+let resolvedNmBin = null
+let configState = { ...DEFAULT_CONFIG }
+let configWriteChain = Promise.resolve()
+let currentPage = 'home'
+
 let whiteoutRules = []
-let searchQuery = ''
-let showAllRules = false
+let redirectRules = []
+let activeRuleTab = 'whiteout'
+let ruleSearchQuery = ''
+let filteredRules = []
+let renderedRulesCount = 0
+
+let rawLogLines = []
+let logSearchQuery = ''
+let logsLoadedOnce = false
+
 let uidLabelMap = new Map()
 let installedAppsCache = null
+let appsLoadingPromise = null
+
+const shellQuote = (str) => `'${String(str).replace(/'/g, "'\\''")}'`
+
+function debounce(fn, delayMs = 120) {
+	let timer = null
+	return (...args) => {
+		clearTimeout(timer)
+		timer = setTimeout(() => fn(...args), delayMs)
+	}
+}
+
+// prompt Snackbar
+
+let promptTimer = null
+function showPrompt(message, isSuccess = true, duration = 2200) {
+	const promptEl = document.getElementById('prompt')
+	const textEl = document.getElementById('prompt-text')
+	if (!promptEl || !textEl) {
+		toast(message)
+		return
+	}
+
+	textEl.textContent = String(message).trim()
+	promptEl.classList.toggle('error', !isSuccess)
+
+	clearTimeout(promptTimer)
+	promptEl.classList.remove('show')
+	requestAnimationFrame(() => {
+		promptEl.classList.add('show')
+		promptTimer = setTimeout(() => {
+			promptEl.classList.remove('show')
+		}, duration)
+	})
+}
+
+function setupRipples() {
+	document.addEventListener('pointerdown', (e) => {
+		const host = e.target.closest('.ripple-host')
+		if (!host || host.disabled) return
+		const rect = host.getBoundingClientRect()
+		const size = Math.max(rect.width, rect.height)
+		const wave = document.createElement('span')
+		wave.className = 'ripple-wave'
+		wave.style.width = `${size}px`
+		wave.style.height = `${size}px`
+		wave.style.left = `${e.clientX - rect.left - size / 2}px`
+		wave.style.top = `${e.clientY - rect.top - size / 2}px`
+		host.appendChild(wave)
+		const cleanup = () => wave.remove()
+		wave.addEventListener('animationend', cleanup, { once: true })
+		setTimeout(cleanup, 520)
+	})
+}
+
+function checkMMRL() {
+	if (typeof $nmfh !== 'undefined' && Object.keys($nmfh).length > 0) {
+		try {
+			$nmfh.setLightStatusBars(!window.matchMedia('(prefers-color-scheme: dark)').matches)
+		} catch {
+			// ignore unsupported status bar API
+		}
+	}
+}
+
+
+const PAGE_TITLES = {
+	home: 'NM File Hide',
+	toggles: 'Options',
+	logs: 'Logs',
+}
+
+function navigate(page) {
+	if (!PAGE_TITLES[page] || currentPage === page) return
+	currentPage = page
+
+	document.querySelectorAll('.page-view').forEach((view) => {
+		const isTarget = view.id === `page-${page}`
+		if (isTarget) {
+			view.style.transition = 'none'
+			view.setAttribute('data-active', 'false')
+			// trigger reflow for clean fade-in
+			void view.offsetHeight
+			view.style.transition = ''
+			view.setAttribute('data-active', 'true')
+		} else {
+			view.setAttribute('data-active', 'false')
+		}
+	})
+
+	document.querySelectorAll('.bottom-bar-item').forEach((btn) => {
+		if (btn.dataset.page === page) btn.setAttribute('selected', '')
+		else btn.removeAttribute('selected')
+	})
+
+	const titleEl = document.getElementById('title')
+	const versionEl = document.getElementById('version-text')
+	if (titleEl) titleEl.textContent = PAGE_TITLES[page]
+	if (versionEl) versionEl.style.display = page === 'home' ? 'inline' : 'none'
+
+	document.getElementById('apply-fab')?.classList.toggle('show', page === 'toggles')
+	document.getElementById('copy-logs-btn')?.classList.toggle('show', page === 'logs')
+	document.getElementById('save-logs-btn')?.classList.toggle('show', page === 'logs')
+
+	if (page === 'logs' && !logsLoadedOnce) {
+		loadLogs()
+	}
+}
+
+// NoMount binary & Serialized Config I/O
+
+async function getNmBin() {
+	if (resolvedNmBin) return resolvedNmBin
+	const res = await exec(
+		`if [ -x ${NM_BIN} ]; then echo ${NM_BIN}; elif [ -x ${NM_BIN_UPDATE} ]; then echo ${NM_BIN_UPDATE}; fi`,
+	)
+	const found = res.errno === 0 ? res.stdout.trim() : ''
+	resolvedNmBin = found || NM_BIN
+	return resolvedNmBin
+}
+
+function enqueueConfigWrite(task) {
+	configWriteChain = configWriteChain.then(task).catch(() => ({ errno: 1, stdout: '', stderr: 'Write error' }))
+	return configWriteChain
+}
 
 function updateConfig(key, value) {
-	const safeVal = String(value).replace(/[&|\\]/g, '\\$&')
-	return exec(
-		`mkdir -p ${PERSISTENT_DIR}; if grep -q "^${key}=" ${PERSISTENT_DIR}/config.sh 2>/dev/null; then sed -i "s|^${key}=.*|${key}=${safeVal}|" ${PERSISTENT_DIR}/config.sh; else echo "${key}=${value}" >> ${PERSISTENT_DIR}/config.sh; fi`,
-	).then((result) => {
-		if (result.errno !== 0) toast('Failed to update config')
-		return result
+	const valStr = String(value)
+	configState[key] = valStr
+	return enqueueConfigWrite(async () => {
+		const safeVal = valStr.replace(/[&|\\]/g, '\\$&')
+		const cmd = [
+			`mkdir -p ${PERSISTENT_DIR}`,
+			`if grep -q "^${key}=" ${PERSISTENT_DIR}/config.sh 2>/dev/null; then`,
+			`  sed "s|^${key}=.*|${key}=${safeVal}|" ${PERSISTENT_DIR}/config.sh > ${PERSISTENT_DIR}/config.sh.tmp && mv -f ${PERSISTENT_DIR}/config.sh.tmp ${PERSISTENT_DIR}/config.sh`,
+			`else`,
+			`  printf '%s=%s\\n' '${key}' ${shellQuote(valStr)} >> ${PERSISTENT_DIR}/config.sh`,
+			`fi`,
+		].join('\n')
+		const res = await exec(cmd)
+		if (res.errno !== 0) showPrompt('Failed to save config', false)
+		return res
 	})
 }
 
 function updateQuotedConfig(key, value) {
 	const cleaned = String(value).replace(/'/g, '')
-	const safeVal = cleaned.replace(/[&|\\]/g, '\\$&')
-	return exec(
-		`mkdir -p ${PERSISTENT_DIR}; if grep -q "^${key}=" ${PERSISTENT_DIR}/config.sh 2>/dev/null; then sed -i "s|^${key}=.*|${key}='${safeVal}'|" ${PERSISTENT_DIR}/config.sh; else echo "${key}='${cleaned}'" >> ${PERSISTENT_DIR}/config.sh; fi`,
-	).then((result) => {
-		if (result.errno !== 0) toast('Failed to update config')
-		return result
+	configState[key] = cleaned
+	return enqueueConfigWrite(async () => {
+		const safeVal = cleaned.replace(/[&|\\]/g, '\\$&')
+		const cmd = [
+			`mkdir -p ${PERSISTENT_DIR}`,
+			`if grep -q "^${key}=" ${PERSISTENT_DIR}/config.sh 2>/dev/null; then`,
+			`  sed "s|^${key}=.*|${key}='${safeVal}'|" ${PERSISTENT_DIR}/config.sh > ${PERSISTENT_DIR}/config.sh.tmp && mv -f ${PERSISTENT_DIR}/config.sh.tmp ${PERSISTENT_DIR}/config.sh`,
+			`else`,
+			`  printf "%s='%s'\\n" '${key}' ${shellQuote(cleaned)} >> ${PERSISTENT_DIR}/config.sh`,
+			`fi`,
+		].join('\n')
+		const res = await exec(cmd)
+		if (res.errno !== 0) showPrompt('Failed to save config', false)
+		return res
 	})
 }
 
-// 1. Status
-
-async function loadStatusAndNoMount() {
-	const versionEl = document.getElementById('nm-version-text')
-	const rulesEl = document.getElementById('nm-rules-text')
-	const statusBadgeEl = document.getElementById('nm-status-badge')
-
-	const res = await exec(`${NM_BIN} version`)
-	const rawVer = res.errno === 0 ? res.stdout.trim().split('\n')[0] : ''
-	const verNum = parseInt(rawVer, 10)
-
-	if (rawVer && !Number.isNaN(verNum) && verNum >= 22) {
-		statusBadgeEl.textContent = 'Working'
-		statusBadgeEl.className = 'rule-chip card-row__tag--primary'
-		versionEl.textContent = `Version: v${rawVer}`
-		return { ok: true, version: rawVer }
+function parseConfigOutput(stdout) {
+	const out = { ...DEFAULT_CONFIG }
+	for (const line of stdout.split('\n')) {
+		const trimmed = line.trim()
+		if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) continue
+		const eqIdx = trimmed.indexOf('=')
+		const key = trimmed.slice(0, eqIdx).trim()
+		const val = trimmed
+			.slice(eqIdx + 1)
+			.trim()
+			.replace(/^['"](.*)['"]$/, '$1')
+		if (key) out[key] = val
 	}
-
-	statusBadgeEl.textContent = 'Not working'
-	statusBadgeEl.className = 'rule-chip card-row__tag--danger'
-	versionEl.textContent = rawVer ? `Unsupported version: v${rawVer} (requires v22+)` : 'Version: not loaded'
-	rulesEl.textContent = '0 whiteout rules'
-	return { ok: false, version: rawVer }
+	return out
 }
 
-// 2. Installed Apps & UID Resolution
+// Home — Status & Active Whiteout Rules
+
+async function loadModuleVersion() {
+	const versionEl = document.getElementById('version-text')
+	if (!versionEl) return
+	const res = await exec(`grep "^version=" ${MODDIR}/module.prop 2>/dev/null | head -n 1 | cut -d'=' -f2`)
+	const ver = res.errno === 0 ? res.stdout.trim() : ''
+	if (ver) versionEl.textContent = ver
+}
 
 async function loadInstalledApps() {
 	if (installedAppsCache) return installedAppsCache
+	if (appsLoadingPromise) return appsLoadingPromise
 
-	const apps = []
-	try {
-		const pkgs = await listPackages('user')
-		if (Array.isArray(pkgs) && pkgs.length > 0) {
-			try {
-				const infos = await getPackagesInfo(pkgs)
-				const list = Array.isArray(infos) ? infos : [infos]
-				for (const info of list) {
-					if (!info || !info.packageName) continue
-					const uid = Number(info.uid)
-					if (!Number.isNaN(uid)) {
+	appsLoadingPromise = (async () => {
+		const apps = []
+		try {
+			const pkgs = await listPackages('user')
+			if (Array.isArray(pkgs) && pkgs.length > 0) {
+				try {
+					const infos = await getPackagesInfo(pkgs)
+					const list = Array.isArray(infos) ? infos : [infos]
+					for (const info of list) {
+						if (!info || !info.packageName) continue
+						const uid = Number(info.uid)
+						if (!Number.isNaN(uid)) {
+							apps.push({
+								uid,
+								packageName: info.packageName,
+								appLabel: info.appLabel || info.packageName,
+							})
+						}
+					}
+				} catch {
+					// fallback below
+				}
+			}
+		} catch {
+			// fallback below
+		}
+
+		if (apps.length === 0) {
+			const res = await exec('cmd package list packages -3 -U 2>/dev/null || pm list packages -3 -U 2>/dev/null')
+			if (res.errno === 0 && res.stdout) {
+				for (const line of res.stdout.split('\n')) {
+					const match = line.match(/^package:(\S+)\s+uid:(\d+)/)
+					if (match) {
 						apps.push({
-							uid,
-							packageName: info.packageName,
-							appLabel: info.appLabel || info.packageName,
+							packageName: match[1],
+							appLabel: match[1],
+							uid: Number(match[2]),
 						})
 					}
 				}
-			} catch {
-				// Fallback below
 			}
 		}
-	} catch {
-		// Fallback below
-	}
 
-	if (apps.length === 0) {
-		const res = await exec('pm list packages -3 -U 2>/dev/null')
-		if (res.errno === 0 && res.stdout) {
-			for (const line of res.stdout.split('\n')) {
-				const match = line.match(/^package:(\S+)\s+uid:(\d+)/)
-				if (match) {
-					apps.push({
-						packageName: match[1],
-						appLabel: match[1],
-						uid: Number(match[2]),
-					})
-				}
+		apps.sort((a, b) => a.appLabel.localeCompare(b.appLabel))
+		uidLabelMap = new Map()
+		for (const app of apps) {
+			if (!uidLabelMap.has(app.uid)) {
+				uidLabelMap.set(app.uid, app.appLabel)
 			}
 		}
-	}
 
-	apps.sort((a, b) => a.appLabel.localeCompare(b.appLabel))
-	uidLabelMap = new Map()
-	for (const app of apps) {
-		if (!uidLabelMap.has(app.uid)) {
-			uidLabelMap.set(app.uid, app.appLabel)
-		}
-	}
+		installedAppsCache = apps
+		appsLoadingPromise = null
+		return apps
+	})()
 
-	installedAppsCache = apps
-	return apps
+	return appsLoadingPromise
 }
-
-// 3. Whiteout Rules viewer
 
 function formatRuleUidBadge(rule) {
 	const hasRange = typeof rule.uid === 'number' || typeof rule.uid_end === 'number'
-	let text = 'All UIDs'
+	if (!hasRange) return 'All UIDs'
 
-	if (hasRange) {
-		const start = rule.uid ?? 0
-		const end = rule.uid_end ?? 0
-		if ((start === 0 && end === 4294967295) || (start === 0 && end === 0)) {
-			text = 'All UIDs'
-		} else if (start === end) {
-			const label = uidLabelMap.get(start)
-			text = label ? `UID: ${start} (${label})` : `UID: ${start}`
-		} else {
-			text = `UID: ${start}-${end}`
-		}
+	const start = rule.uid ?? 0
+	const end = rule.uid_end ?? 0
+	if ((start === 0 && end === 4294967295) || (start === 0 && end === 0)) {
+		return 'All UIDs'
 	}
-
-	if (rule.deny_start) {
-		const excl = rule.deny_start === rule.deny_end ? `${rule.deny_start}` : `${rule.deny_start}-${rule.deny_end}`
-		text += ` • excl ${excl}`
+	if (start === end) {
+		const label = uidLabelMap.get(start)
+		return label ? `UID ${start} (${label})` : `UID ${start}`
 	}
-
-	return text
+	return `UID ${start}-${end}`
 }
 
-function buildDeleteRuleCmd(rule) {
-	const args = [NM_BIN, 'rule', 'del']
+function buildDeleteRuleCmd(nmBin, rule) {
+	const args = [nmBin, 'rule', 'del']
 	const hasRange = typeof rule.uid === 'number' || typeof rule.uid_end === 'number'
 
 	if (hasRange && !(rule.uid === 0 && rule.uid_end === 0)) {
@@ -211,183 +377,220 @@ function buildDeleteRuleCmd(rule) {
 	return args.join(' ')
 }
 
+function createRuleRowElement(rule) {
+	const row = document.createElement('div')
+	row.className = 'rule-item'
+
+	const info = document.createElement('div')
+	info.className = 'rule-info'
+
+	const pathEl = document.createElement('span')
+	pathEl.className = 'rule-path'
+	pathEl.textContent = rule.virtual || ''
+	info.appendChild(pathEl)
+
+	if (!rule.whiteout && rule.real) {
+		const targetEl = document.createElement('span')
+		targetEl.className = 'rule-redirect-target'
+		targetEl.textContent = `→ ${rule.real}`
+		info.appendChild(targetEl)
+	}
+
+	const badges = document.createElement('div')
+	badges.className = 'rule-badges'
+
+	const uidBadge = document.createElement('span')
+	uidBadge.className = 'rule-badge'
+	uidBadge.textContent = formatRuleUidBadge(rule)
+	badges.appendChild(uidBadge)
+
+	if (!rule.whiteout) {
+		const typeBadge = document.createElement('span')
+		typeBadge.className = 'rule-badge rule-badge--redirect'
+		typeBadge.textContent = 'Redirect'
+		badges.appendChild(typeBadge)
+	}
+
+	if (rule.deny_start) {
+		const exclBadge = document.createElement('span')
+		exclBadge.className = 'rule-badge rule-badge--excl'
+		const excl = rule.deny_start === rule.deny_end ? `${rule.deny_start}` : `${rule.deny_start}-${rule.deny_end}`
+		exclBadge.textContent = `excl ${excl}`
+		badges.appendChild(exclBadge)
+	}
+
+	info.appendChild(badges)
+	row.appendChild(info)
+
+	const delBtn = document.createElement('button')
+	delBtn.type = 'button'
+	delBtn.className = 'remove-btn ripple-host'
+	delBtn.title = 'Delete rule'
+	delBtn.setAttribute('aria-label', `Delete rule ${rule.virtual}`)
+	delBtn.innerHTML =
+		'<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360Z"/></svg>'
+
+	delBtn.addEventListener('click', async () => {
+		delBtn.disabled = true
+		const nmBin = await getNmBin()
+		const res = await exec(buildDeleteRuleCmd(nmBin, rule))
+		if (res.errno === 0) {
+			showPrompt(`Removed ${rule.virtual}`)
+			await refreshStatusAndRules()
+		} else {
+			delBtn.disabled = false
+			showPrompt(res.stderr || 'Failed to delete rule', false)
+		}
+	})
+
+	row.appendChild(delBtn)
+	return row
+}
+
+function appendNextRulesBatch() {
+	const listEl = document.getElementById('active-rules-list')
+	if (!listEl || renderedRulesCount >= filteredRules.length) return
+
+	const fragment = document.createDocumentFragment()
+	const end = Math.min(renderedRulesCount + RULES_BATCH_SIZE, filteredRules.length)
+	for (let i = renderedRulesCount; i < end; i++) {
+		fragment.appendChild(createRuleRowElement(filteredRules[i]))
+	}
+	listEl.appendChild(fragment)
+	renderedRulesCount = end
+}
+
 function renderActiveRules() {
 	const listEl = document.getElementById('active-rules-list')
 	const countEl = document.getElementById('rules-count')
-	const moreRow = document.getElementById('rules-more-row')
-	const moreBtn = document.getElementById('rules-toggle-more-btn')
+	const whiteoutTabCount = document.getElementById('tab-whiteout-count')
+	const redirectTabCount = document.getElementById('tab-redirect-count')
+	if (!listEl) return
 
-	const q = searchQuery.trim().toLowerCase()
-	const filtered = whiteoutRules.filter((rule) => {
+	if (whiteoutTabCount) whiteoutTabCount.textContent = String(whiteoutRules.length)
+	if (redirectTabCount) redirectTabCount.textContent = String(redirectRules.length)
+
+	const sourceList = activeRuleTab === 'redirect' ? redirectRules : whiteoutRules
+	if (countEl) countEl.textContent = String(sourceList.length)
+
+	const q = ruleSearchQuery.trim().toLowerCase()
+	filteredRules = sourceList.filter((rule) => {
 		if (!q) return true
-		const uidText = formatRuleUidBadge(rule).toLowerCase()
-		return (rule.virtual && rule.virtual.toLowerCase().includes(q)) || uidText.includes(q)
+		const vpath = (rule.virtual || '').toLowerCase()
+		const rpath = (rule.real || '').toLowerCase()
+		const badge = formatRuleUidBadge(rule).toLowerCase()
+		return vpath.includes(q) || rpath.includes(q) || badge.includes(q)
 	})
 
-	countEl.textContent = String(whiteoutRules.length)
 	listEl.replaceChildren()
+	listEl.scrollTop = 0
+	renderedRulesCount = 0
 
-	if (filtered.length === 0) {
-		const emptyRow = document.createElement('div')
-		emptyRow.className = 'card-row'
-		emptyRow.innerHTML = `<div class="card-row__body"><span class="card-row__sub">${whiteoutRules.length === 0 ? 'No active whiteout rules.' : 'No matching rules.'}</span></div>`
-		listEl.appendChild(emptyRow)
-		moreRow.classList.add('hidden')
+	if (filteredRules.length === 0) {
+		const empty = document.createElement('div')
+		empty.className = 'empty-state'
+		const label =
+			sourceList.length === 0
+				? activeRuleTab === 'redirect'
+					? 'No active NMFH redirect rules.'
+					: 'No active whiteout rules.'
+				: 'No matching rules found.'
+    empty.textContent = label
+		listEl.appendChild(empty)
 		return
 	}
 
-	const visible = showAllRules ? filtered : filtered.slice(0, RULES_PREVIEW_LIMIT)
+	appendNextRulesBatch()
+}
 
-	for (const rule of visible) {
-		const row = document.createElement('div')
-		row.className = 'card-row rule-row'
+let isRefreshingStatus = false
+async function refreshStatusAndRules(showFeedback = false) {
+	if (isRefreshingStatus) return
+	isRefreshingStatus = true
 
-		const body = document.createElement('div')
-		body.className = 'card-row__body'
+	const refreshBtn = document.getElementById('refresh-rules-btn')
+	refreshBtn?.classList.add('spinning')
 
-		const vpathEl = document.createElement('span')
-		vpathEl.className = 'rule-path'
-		vpathEl.textContent = rule.virtual
-		body.appendChild(vpathEl)
+	try {
+		const nmBin = await getNmBin()
+		const [verRes, listRes] = await Promise.all([exec(`${nmBin} version`), exec(`${nmBin} rule list --json`)])
 
-		const meta = document.createElement('div')
-		meta.className = 'rule-meta'
+		const rawVer = verRes.errno === 0 ? verRes.stdout.trim().split('\n')[0] : ''
+		const verNum = parseInt(rawVer, 10)
+		const supported = Boolean(rawVer && !Number.isNaN(verNum) && verNum >= 22)
 
-		const uidChip = document.createElement('span')
-		uidChip.className = 'rule-chip card-row__tag--secondary'
-		uidChip.textContent = formatRuleUidBadge(rule)
-		meta.appendChild(uidChip)
-
-		body.appendChild(meta)
-		row.appendChild(body)
-
-		const delBtn = document.createElement('button')
-		delBtn.type = 'button'
-		delBtn.className = 'rule-del-btn'
-		delBtn.title = 'Delete rule'
-		delBtn.textContent = '✕'
-		delBtn.addEventListener('click', async () => {
-			const res = await exec(buildDeleteRuleCmd(rule))
-			if (res.errno === 0) {
-				toast('Rule removed')
-				await refreshRulesAndStatus()
-			} else {
-				toast(res.stderr || 'Failed to delete rule')
+		if (listRes.errno === 0 && listRes.stdout.trim()) {
+			try {
+				const parsed = JSON.parse(listRes.stdout)
+				if (Array.isArray(parsed)) {
+					whiteoutRules = parsed.filter((r) => Boolean(r.whiteout))
+					redirectRules = parsed.filter(
+						(r) => !r.whiteout && !r.virtual_dir && typeof r.real === 'string' && r.real.startsWith(`${PERSISTENT_DIR}/`),
+					)
+				} else {
+					whiteoutRules = []
+					redirectRules = []
+				}
+			} catch {
+				whiteoutRules = []
+				redirectRules = []
 			}
-		})
-		row.appendChild(delBtn)
-
-		listEl.appendChild(row)
-	}
-
-	if (filtered.length > RULES_PREVIEW_LIMIT) {
-		moreRow.classList.remove('hidden')
-		moreBtn.textContent = showAllRules ? 'Show less' : `Show all (${filtered.length})`
-	} else {
-		moreRow.classList.add('hidden')
-	}
-}
-
-async function refreshRulesAndStatus() {
-	const status = await loadStatusAndNoMount()
-	const res = await exec(`${NM_BIN} rule list --json`)
-
-	if (res.errno === 0 && res.stdout.trim()) {
-		try {
-			const parsed = JSON.parse(res.stdout)
-			whiteoutRules = Array.isArray(parsed) ? parsed.filter((r) => Boolean(r.whiteout)) : []
-		} catch {
-			whiteoutRules = []
-		}
-	} else {
-		whiteoutRules = []
-	}
-
-	if (status.ok) {
-		const rulesEl = document.getElementById('nm-rules-text')
-		const count = whiteoutRules.length
-		rulesEl.textContent = `${count} whiteout ${count === 1 ? 'rule' : 'rules'}`
-	}
-
-	renderActiveRules()
-}
-
-document.getElementById('rules-search').addEventListener('input', (e) => {
-	searchQuery = e.target.value || ''
-	showAllRules = false
-	renderActiveRules()
-})
-
-document.getElementById('rules-toggle-more-btn').addEventListener('click', () => {
-	showAllRules = !showAllRules
-	renderActiveRules()
-})
-
-document.getElementById('refresh-rules-btn').addEventListener('click', async () => {
-	await refreshRulesAndStatus()
-	toast('Refreshed')
-})
-
-// 4. Custom Whiteouts Editor
-
-;(async () => {
-	const field = document.getElementById('custom_whiteout_text_field')
-	const saveBtn = document.getElementById('custom_rules_save_btn')
-	const applyBtn = document.getElementById('custom_rules_apply_btn')
-
-	exec(`cat ${PERSISTENT_DIR}/custom_whiteout.txt 2>/dev/null`).then((res) => {
-		field.value = res.errno === 0 ? res.stdout : ''
-	})
-
-	async function saveCustomWhiteouts(applyLive) {
-		const normalized = (field.value || '').replaceAll('/sdcard', '/storage/emulated/0')
-		field.value = normalized
-
-		const writeCmd =
-			normalized.trim() === ''
-				? `mkdir -p ${PERSISTENT_DIR} && : > ${PERSISTENT_DIR}/custom_whiteout.txt`
-				: `mkdir -p ${PERSISTENT_DIR} && cat <<'NMFH_RULES_EOF' > ${PERSISTENT_DIR}/custom_whiteout.txt\n${normalized}\nNMFH_RULES_EOF`
-
-		const writeRes = await exec(writeCmd)
-		if (writeRes.errno !== 0) {
-			toast(writeRes.stderr || 'Failed to save')
-			return
-		}
-
-		if (!applyLive) {
-			toast('Saved')
-			return
-		}
-
-		const applyRes = await exec(
-			`. ${MODDIR}/utils.sh && nmfh_ensure_config && . ${PERSISTENT_DIR}/config.sh && while IFS= read -r line || [ -n "$line" ]; do nmfh_apply_whiteout_line "$line"; done < ${PERSISTENT_DIR}/custom_whiteout.txt`,
-		)
-		if (applyRes.errno === 0) {
-			toast('Saved & applied')
-			await refreshRulesAndStatus()
-			await loadLogs()
 		} else {
-			toast(applyRes.stderr || 'Saved, apply failed')
+			whiteoutRules = []
+			redirectRules = []
 		}
+
+		// Update Status Card
+		const statusBox = document.getElementById('status-box')
+		const statusChip = document.getElementById('status-chip')
+		const statusText = document.getElementById('status-text')
+
+		statusBox?.classList.toggle('is-error', !supported)
+
+		if (supported) {
+			if (statusChip) statusChip.textContent = 'Working'
+			if (statusText) statusText.textContent = `Version: v${rawVer}`
+		} else {
+			if (statusChip) statusChip.textContent = 'Not working'
+			if (statusText) {
+				statusText.textContent = rawVer ? `Version: v${rawVer} (requires v22+)` : 'Version: unavailable'
+			}
+		}
+		renderActiveRules()
+
+		// lazily resolve app labels ONLY if any rule targets a single user-app UID
+		const hasSingleUserUid = [...whiteoutRules, ...redirectRules].some(
+			(r) => typeof r.uid === 'number' && r.uid === r.uid_end && r.uid >= 10000,
+		)
+		if (hasSingleUserUid && !installedAppsCache) {
+			loadInstalledApps()
+				.then(() => renderActiveRules())
+				.catch(() => {})
+		}
+
+		if (showFeedback) showPrompt('Refreshed')
+	} finally {
+		isRefreshingStatus = false
+		refreshBtn?.classList.remove('spinning')
 	}
+}
 
-	saveBtn.addEventListener('click', () => saveCustomWhiteouts(false))
-	applyBtn.addEventListener('click', () => saveCustomWhiteouts(true))
-})()
-
-// 5. Config & Per-Group Scope (Package names, UIDs, or ranges)
+// Toggles, Scopes, App Picker, Custom Whiteouts, Apply & Reset
 
 function updateScopeGroupUI(group, allUserApps) {
-	const uidRow = document.getElementById(group.rowId)
 	const subEl = document.getElementById(group.subId)
-	const uidsVal = (document.getElementById(group.fieldId).value || '').trim()
+	const fieldEl = document.getElementById(group.fieldId)
 
 	if (allUserApps) {
-		uidRow.classList.add('hidden')
-		subEl.textContent = 'UID 10000-19999'
+		if (subEl) {
+			subEl.textContent = 'Working as Blacklist mode, rules apply to all user apps, excluding apps below'
+		}
+		if (fieldEl) fieldEl.placeholder = "Excluded apps' package name / UIDs / ranges"
 	} else {
-		uidRow.classList.remove('hidden')
-		subEl.textContent = uidsVal ? `Scope: ${uidsVal}` : 'Custom packages, UIDs, or ranges'
+		if (subEl) {
+			subEl.textContent = 'Working as Whitelist mode, rules only apply to apps listed below'
+		}
+		if (fieldEl) fieldEl.placeholder = "Target apps' package name / UIDs / ranges"
 	}
 }
 
@@ -398,128 +601,164 @@ function validateTargetSpecList(raw) {
 		.filter(Boolean)
 
 	for (const token of tokens) {
-		if (token === 'all') continue
 		if (/^\d+$/.test(token)) continue
 		if (/^\d+-\d+$/.test(token)) {
 			const [lo, hi] = token.split('-').map(Number)
 			if (lo <= hi) continue
 		}
 		if (PKG_NAME_RE.test(token)) continue
-		return { valid: false, invalidToken: token, normalized: '' }
+		return { valid: false, invalidToken: token, normalized: '', display: '' }
 	}
 
-	return { valid: true, invalidToken: '', normalized: tokens.join(',') }
+	return { valid: true, invalidToken: '', normalized: tokens.join(','), display: tokens.join('\n') }
 }
 
-function parseConfigOutput(stdout) {
-	return Object.fromEntries(
-		stdout
-			.split('\n')
-			.filter((line) => {
-				const t = line.trim()
-				return t && !t.startsWith('#') && t.includes('=')
-			})
-			.map((line) => {
-				const [key, ...val] = line.split('=')
-				return [
-					key.trim(),
-					val
-						.join('=')
-						.trim()
-						.replace(/^['"](.*)['"]$/, '$1'),
-				]
-			}),
-	)
-}
-
-async function loadConfigIntoUI(attachListeners = false) {
+async function loadConfigIntoUI() {
 	await exec(`. ${MODDIR}/utils.sh && nmfh_ensure_config`)
 	const result = await exec(`cat ${PERSISTENT_DIR}/config.sh`)
 	if (result.errno !== 0) {
-		toast('Failed to load config')
-		return
+		configState = { ...DEFAULT_CONFIG }
+	} else {
+		configState = parseConfigOutput(result.stdout)
 	}
-
-	const configValues = parseConfigOutput(result.stdout)
 
 	for (const group of SCOPE_GROUPS) {
-		document.getElementById(group.fieldId).value = configValues[group.uidConfigKey] || ''
-	}
-
-	toggleConfigs.forEach((cfg) => {
-		const configKey = `config_${cfg.id}`
-		const el = document.getElementById(cfg.id)
-		if (!el) return
-
-		const val = configValues[configKey]
-		if (val !== undefined) {
-			el.selected = parseInt(val, 10) === 1
-		}
-
-		if (attachListeners) {
-			el.addEventListener('change', () => {
-				const enabled = el.selected
-				updateConfig(configKey, +enabled)
-				const group = SCOPE_GROUPS.find((g) => g.switchId === cfg.id)
-				if (group) updateScopeGroupUI(group, enabled)
-				if (cfg.action) cfg.action(enabled)
-			})
-		}
-	})
-
-	for (const group of SCOPE_GROUPS) {
-		const allUserApps = parseInt(configValues[`config_${group.switchId}`] ?? '1', 10) === 1
-		updateScopeGroupUI(group, allUserApps)
-	}
-}
-
-for (const group of SCOPE_GROUPS) {
-	document.getElementById(group.saveBtnId).addEventListener('click', async () => {
 		const field = document.getElementById(group.fieldId)
-		const check = validateTargetSpecList(field.value || '')
-		if (!check.valid) {
-			toast(`Invalid target: ${check.invalidToken}`)
-			return
+		if (field) {
+			field.value = (configState[group.uidConfigKey] || '')
+				.split(/[\s,]+/)
+				.map((t) => t.trim())
+				.filter(Boolean)
+				.join('\n')
 		}
-		field.value = check.normalized
-		const res = await updateQuotedConfig(group.uidConfigKey, check.normalized)
-		if (res.errno === 0) {
-			updateScopeGroupUI(group, document.getElementById(group.switchId).selected)
-			toast(check.normalized ? `Saved: ${check.normalized}` : 'Cleared targets')
-		}
-	})
+	}
+
+	for (const id of TOGGLE_IDS) {
+		const input = document.getElementById(id)
+		if (!input) continue
+		const key = `config_${id}`
+		const val = configState[key] ?? DEFAULT_CONFIG[key] ?? '0'
+		input.checked = parseInt(val, 10) === 1
+	}
+
+	for (const group of SCOPE_GROUPS) {
+		const blacklistMode = parseInt(configState[`config_${group.switchId}`] ?? '1', 10) !== 0
+		updateScopeGroupUI(group, blacklistMode)
+	}
+
 }
 
-// 6. Shared App Picker Dialog (saves package names instead of pinning UIDs)
+function setupToggleListeners() {
+	// Make entire .list-item row toggle its switch cleanly
+	document.querySelectorAll('.list-item[data-switch]').forEach((row) => {
+		const switchId = row.dataset.switch
+		const input = document.getElementById(switchId)
+		if (!input) return
 
-;(async () => {
+		row.addEventListener('click', (e) => {
+			// if clicked directly on the label/checkbox, let native checkbox change handle it
+			if (e.target.closest('.m3-switch')) return
+			input.checked = !input.checked
+			input.dispatchEvent(new Event('change', { bubbles: true }))
+		})
+
+		input.addEventListener('change', () => {
+			const enabled = input.checked
+			updateConfig(`config_${switchId}`, enabled ? 1 : 0)
+
+			const group = SCOPE_GROUPS.find((g) => g.switchId === switchId)
+			if (group) updateScopeGroupUI(group, enabled)
+		})
+	})
+
+	// Scope Save buttons
+	for (const group of SCOPE_GROUPS) {
+		document.getElementById(group.saveBtnId)?.addEventListener('click', async () => {
+			await saveScopeGroup(group, true)
+		})
+	}
+}
+
+async function saveScopeGroup(group, notify = false) {
+	const field = document.getElementById(group.fieldId)
+	if (!field) return true
+	const check = validateTargetSpecList(field.value || '')
+	if (!check.valid) {
+		showPrompt(`Invalid target: ${check.invalidToken}`, false)
+		return false
+	}
+	field.value = check.display
+	const res = await updateQuotedConfig(group.uidConfigKey, check.normalized)
+	if (res.errno === 0) {
+		const sw = document.getElementById(group.switchId)
+		updateScopeGroupUI(group, sw ? sw.checked : true)
+		if (notify) showPrompt(check.normalized ? `Saved: ${check.normalized}` : 'Cleared targets')
+		return true
+	}
+	return false
+}
+
+async function loadCustomWhiteouts() {
+	const field = document.getElementById('custom_whiteout_text_field')
+	if (!field) return
+	const res = await exec(`cat ${PERSISTENT_DIR}/custom_whiteout.txt 2>/dev/null`)
+	field.value = res.errno === 0 ? res.stdout : ''
+}
+
+async function saveCustomWhiteouts(notify = false) {
+	const field = document.getElementById('custom_whiteout_text_field')
+	if (!field) return true
+	const normalized = (field.value || '').replace(/^([ \t]*)\/sdcard(?=\/|\s|$)/gm, '$1/storage/emulated/0')
+	field.value = normalized
+
+	const writeCmd =
+		normalized.trim() === ''
+			? `mkdir -p ${PERSISTENT_DIR} && : > ${PERSISTENT_DIR}/custom_whiteout.txt`
+			: `mkdir -p ${PERSISTENT_DIR} && cat <<'NMFH_RULES_EOF' > ${PERSISTENT_DIR}/custom_whiteout.txt\n${normalized}\nNMFH_RULES_EOF`
+
+	const res = await exec(writeCmd)
+	if (res.errno !== 0) {
+		showPrompt(res.stderr || 'Failed to save custom whiteouts', false)
+		return false
+	}
+	if (notify) showPrompt('Custom whiteouts saved')
+	return true
+}
+
+function setupAppPicker() {
 	const dialog = document.getElementById('app-picker-dialog')
 	const listEl = document.getElementById('app-picker-list')
 	const searchEl = document.getElementById('app-picker-search')
 	const cancelBtn = document.getElementById('app-picker-cancel')
 	const confirmBtn = document.getElementById('app-picker-confirm')
+	if (!dialog || !listEl || !searchEl) return
 
 	let activeGroup = null
 	let selectedPkgs = new Set()
 	let preservedTokens = []
 
-	function renderAppPicker(apps, filterText = '') {
-		const q = filterText.trim().toLowerCase()
+	function renderApps(apps, query = '') {
+		const q = query.trim().toLowerCase()
 		const filtered = apps.filter(
 			(a) => !q || a.appLabel.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q) || String(a.uid).includes(q),
 		)
 
 		listEl.replaceChildren()
 		if (filtered.length === 0) {
-			listEl.textContent = 'No matching apps.'
+			const empty = document.createElement('div')
+			empty.className = 'empty-state'
+			empty.textContent = 'No matching apps.'
+			listEl.appendChild(empty)
 			return
 		}
 
+		const frag = document.createDocumentFragment()
 		for (const app of filtered) {
 			const item = document.createElement('label')
 			item.className = 'app-picker-item'
 
-			const cb = document.createElement('md-checkbox')
+			const cb = document.createElement('input')
+			cb.type = 'checkbox'
 			cb.checked = selectedPkgs.has(app.packageName)
 			cb.addEventListener('change', () => {
 				if (cb.checked) selectedPkgs.add(app.packageName)
@@ -527,28 +766,29 @@ for (const group of SCOPE_GROUPS) {
 			})
 
 			const info = document.createElement('div')
-			info.className = 'app-picker-item__info'
+			info.className = 'app-picker-info'
 
 			const nameEl = document.createElement('span')
-			nameEl.className = 'app-picker-item__name'
+			nameEl.className = 'app-picker-name'
 			nameEl.textContent = app.appLabel
 
 			const pkgEl = document.createElement('span')
-			pkgEl.className = 'app-picker-item__pkg'
+			pkgEl.className = 'app-picker-pkg'
 			pkgEl.textContent = `${app.packageName} • UID ${app.uid}`
 
 			info.appendChild(nameEl)
 			info.appendChild(pkgEl)
 			item.appendChild(cb)
 			item.appendChild(info)
-			listEl.appendChild(item)
+			frag.appendChild(item)
 		}
+		listEl.appendChild(frag)
 	}
 
 	for (const group of SCOPE_GROUPS) {
-		document.getElementById(group.pickBtnId).addEventListener('click', async () => {
+		document.getElementById(group.pickBtnId)?.addEventListener('click', async () => {
 			activeGroup = group
-			const existing = (document.getElementById(group.fieldId).value || '')
+			const existing = (document.getElementById(group.fieldId)?.value || '')
 				.split(/[\s,]+/)
 				.map((t) => t.trim())
 				.filter(Boolean)
@@ -561,87 +801,398 @@ for (const group of SCOPE_GROUPS) {
 			}
 
 			searchEl.value = ''
-			listEl.textContent = 'Loading...'
-			dialog.show()
+			listEl.innerHTML = '<div class="empty-state"><span>Loading apps...</span></div>'
+			dialog.showModal()
 
 			const apps = await loadInstalledApps()
-			renderAppPicker(apps)
+			renderApps(apps)
 		})
 	}
 
-	searchEl.addEventListener('input', () => {
-		if (installedAppsCache) {
-			renderAppPicker(installedAppsCache, searchEl.value)
-		}
-	})
+	searchEl.addEventListener(
+		'input',
+		debounce(() => {
+			if (installedAppsCache) renderApps(installedAppsCache, searchEl.value)
+		}, 120),
+	)
 
-	cancelBtn.addEventListener('click', () => dialog.close())
+	cancelBtn?.addEventListener('click', () => dialog.close())
 
-	confirmBtn.addEventListener('click', async () => {
+	confirmBtn?.addEventListener('click', async () => {
 		if (!activeGroup) return
 		const combined = [...preservedTokens, ...Array.from(selectedPkgs).sort()]
-		const field = document.getElementById(activeGroup.fieldId)
 		const normalized = combined.join(',')
-		field.value = normalized
+		const field = document.getElementById(activeGroup.fieldId)
+		if (field) field.value = combined.join('\n')
 		dialog.close()
 
 		const res = await updateQuotedConfig(activeGroup.uidConfigKey, normalized)
 		if (res.errno === 0) {
-			updateScopeGroupUI(activeGroup, document.getElementById(activeGroup.switchId).selected)
-			toast(normalized ? `Saved: ${normalized}` : 'Cleared targets')
+			const sw = document.getElementById(activeGroup.switchId)
+			updateScopeGroupUI(activeGroup, sw ? sw.checked : true)
+			showPrompt(normalized ? `Saved ${selectedPkgs.size} app(s)` : 'Cleared targets')
 		}
 	})
-})()
-
-// 7. Logs, Apply Now & Reset
-
-async function loadLogs() {
-	const container = document.getElementById('logs')
-	const result = await exec('logcat -d -v time -t 150 -s nmfh:I 2>/dev/null | grep -v "^--------- beginning"')
-	if (result.errno !== 0 || !result.stdout.trim()) {
-		container.textContent = 'No logs yet.'
-		return
-	}
-	container.textContent = result.stdout.trim()
 }
 
-document.getElementById('refresh_logs_btn').addEventListener('click', loadLogs)
+async function resetOptionsConfig() {
+	const logsInput = document.getElementById('nmfh_logs')
+	const prevLogs = logsInput
+		? logsInput.checked
+			? '1'
+			: '0'
+		: (configState.config_nmfh_logs ?? DEFAULT_CONFIG.config_nmfh_logs)
 
-document.getElementById('clear_logs_btn').addEventListener('click', async () => {
-	await exec('logcat -c 2>/dev/null')
-	await loadLogs()
-	toast('Logs cleared')
-})
+	const cpRes = await enqueueConfigWrite(() =>
+		exec(`mkdir -p ${PERSISTENT_DIR} && cp -f ${MODDIR}/config.sh ${PERSISTENT_DIR}/config.sh`),
+	)
+	if (cpRes.errno !== 0) return cpRes
 
-document.getElementById('apply_now_btn').addEventListener('click', async () => {
-	const btn = document.getElementById('apply_now_btn')
-	btn.disabled = true
-	toast('Applying...')
-	const res = await exec(`sh ${MODDIR}/boot-completed.sh`)
-	btn.disabled = false
-	toast(res.errno === 0 ? 'Applied' : res.stderr || 'Apply failed')
-	await refreshRulesAndStatus()
-	await loadLogs()
-})
-
-const resetDialog = document.getElementById('reset-dialog')
-document.getElementById('reset_settings').addEventListener('click', () => resetDialog.show())
-resetDialog.addEventListener('close', async () => {
-	if (resetDialog.returnValue === 'confirm') {
-		const res = await exec(`cp -f ${MODDIR}/config.sh ${PERSISTENT_DIR}/config.sh`)
-		if (res.errno === 0) {
-			await loadConfigIntoUI(false)
-			toast('Settings reset')
-		} else {
-			toast(res.stderr || 'Reset failed')
-		}
+	if (prevLogs !== DEFAULT_CONFIG.config_nmfh_logs) {
+		return updateConfig('config_nmfh_logs', prevLogs)
 	}
-})
+	return cpRes
+}
 
-// Init
-;(async () => {
-	await loadConfigIntoUI(true)
-	await loadInstalledApps().catch(() => {})
-	await refreshRulesAndStatus()
-	await loadLogs()
-})()
+async function resetCustomWhiteouts() {
+	const res = await exec(`mkdir -p ${PERSISTENT_DIR} && : > ${PERSISTENT_DIR}/custom_whiteout.txt`)
+	if (res.errno === 0) {
+		const field = document.getElementById('custom_whiteout_text_field')
+		if (field) field.value = ''
+	}
+	return res
+}
+
+function setupApplyAndReset() {
+	const applyBtn = document.getElementById('apply-btn')
+	const resetBtn = document.getElementById('reset-btn')
+	const resetDialog = document.getElementById('reset-dialog')
+	const resetOptConfig = document.getElementById('reset-opt-config')
+	const resetOptCustom = document.getElementById('reset-opt-custom')
+	const resetCancelBtn = document.getElementById('reset-cancel-btn')
+	const resetConfirmBtn = document.getElementById('reset-confirm-btn')
+
+	document.getElementById('custom_rules_save_btn')?.addEventListener('click', () => saveCustomWhiteouts(true))
+
+	applyBtn?.addEventListener('click', async () => {
+		if (applyBtn.disabled) return
+
+		// Persist any unsaved scope fields & custom whiteouts before applying
+		for (const group of SCOPE_GROUPS) {
+			const ok = await saveScopeGroup(group, false)
+			if (!ok) return
+		}
+		const savedCustom = await saveCustomWhiteouts(false)
+		if (!savedCustom) return
+
+		const origHtml = applyBtn.innerHTML
+		applyBtn.disabled = true
+		applyBtn.innerHTML = '<span class="btn-spinner"></span><span>Applying...</span>'
+
+		try {
+			// Ensure all queued toggle writes finish before boot-completed.sh reads config.sh
+			await configWriteChain
+			const res = await exec(`NMFH_MANUAL_RUN=1 sh ${MODDIR}/boot-completed.sh`)
+			await Promise.all([refreshStatusAndRules(false), loadLogs()])
+			if (res.errno === 0) {
+				showPrompt(`Applied (${whiteoutRules.length} whiteouts)`)
+			} else {
+				showPrompt(res.stderr?.trim() || 'Apply failed — check NoMount status & Logs', false, 3200)
+			}
+		} finally {
+			applyBtn.disabled = false
+			applyBtn.innerHTML = origHtml
+		}
+	})
+
+	const syncResetConfirmState = () => {
+		if (!resetConfirmBtn) return
+		resetConfirmBtn.disabled = !(resetOptConfig?.checked || resetOptCustom?.checked)
+	}
+
+	resetOptConfig?.addEventListener('change', syncResetConfirmState)
+	resetOptCustom?.addEventListener('change', syncResetConfirmState)
+
+	resetBtn?.addEventListener('click', () => {
+		if (resetOptConfig) resetOptConfig.checked = true
+		if (resetOptCustom) resetOptCustom.checked = false
+		syncResetConfirmState()
+		resetDialog?.showModal()
+	})
+	resetCancelBtn?.addEventListener('click', () => resetDialog?.close())
+	resetConfirmBtn?.addEventListener('click', async () => {
+		const doOptions = Boolean(resetOptConfig?.checked)
+		const doCustom = Boolean(resetOptCustom?.checked)
+		if (!doOptions && !doCustom) return
+
+		resetDialog?.close()
+
+		if (doOptions) {
+			const res = await resetOptionsConfig()
+			if (res.errno !== 0) {
+				showPrompt(res.stderr || 'Failed to reset options', false)
+				return
+			}
+			await loadConfigIntoUI()
+		}
+
+		if (doCustom) {
+			const res = await resetCustomWhiteouts()
+			if (res.errno !== 0) {
+				showPrompt(res.stderr || 'Failed to clear custom whiteouts', false)
+				return
+			}
+		}
+
+		if (doOptions && doCustom) {
+			showPrompt('Options & custom whiteouts reset, press Apply to update rules')
+		} else if (doOptions) {
+			showPrompt('Options reset, press Apply to update rules')
+		} else {
+			showPrompt('Custom whiteouts cleared, press Apply to update rules')
+		}
+	})
+}
+
+// Logs tab
+
+function renderLogs() {
+	const container = document.getElementById('logs-output')
+	const countEl = document.getElementById('logs-count')
+	if (!container) return
+
+	const q = logSearchQuery.trim().toLowerCase()
+	const filtered = q ? rawLogLines.filter((line) => line.toLowerCase().includes(q)) : rawLogLines
+
+	if (countEl) countEl.textContent = String(filtered.length)
+	container.replaceChildren()
+
+	if (filtered.length === 0) {
+		container.textContent = rawLogLines.length === 0 ? 'No logs yet.' : 'No matching log lines.'
+		return
+	}
+
+	const frag = document.createDocumentFragment()
+	for (const line of filtered) {
+		const p = document.createElement('p')
+		p.className = 'log-line'
+
+		// Parse Android logcat -v time format: "MM-DD HH:MM:SS.mmm I/nmfh ( 123): message"
+		const logcatMatch = line.match(/^(\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})(?:\.\d+)?\s+[VDIWEFA]\/[^:(]+\(\s*\d+\):\s*(.*)$/)
+		const msg = logcatMatch ? logcatMatch[2] : line
+
+		if (msg.startsWith('---')) {
+			p.classList.add('log-line--section')
+		} else if (msg.includes('FAILED') || msg.startsWith('ERROR')) {
+			p.classList.add('log-line--error')
+		} else if (msg.startsWith('SKIP') || msg.startsWith('WARN')) {
+			p.classList.add('log-line--warn')
+		} else if (
+			msg.startsWith('ok (') ||
+			msg.startsWith('whiteout ') ||
+			msg.startsWith('redirect ') ||
+			msg.startsWith('custom whiteout ') ||
+			msg.startsWith('deleted ')
+		) {
+			p.classList.add('log-line--ok')
+		}
+
+		if (logcatMatch) {
+			const timeSpan = document.createElement('span')
+			timeSpan.className = 'log-time'
+			timeSpan.textContent = `[${logcatMatch[1]}]`
+			p.appendChild(timeSpan)
+			p.appendChild(document.createTextNode(msg))
+		} else {
+			p.textContent = line
+		}
+
+		frag.appendChild(p)
+	}
+
+	container.appendChild(frag)
+	container.scrollTop = container.scrollHeight
+}
+
+async function loadLogs(showFeedback = false) {
+	const refreshBtn = document.getElementById('refresh-logs-btn')
+	refreshBtn?.classList.add('spinning')
+
+	try {
+		logsLoadedOnce = true
+		const res = await exec('logcat -d -v time -t 200 -s nmfh:I 2>/dev/null | grep -v "^--------- beginning"')
+
+		if (res.errno === 0 && res.stdout.trim()) {
+			rawLogLines = res.stdout.trim().split('\n').filter(Boolean)
+		} else {
+			rawLogLines = []
+		}
+
+		renderLogs()
+		if (showFeedback) showPrompt('Logs refreshed')
+	} finally {
+		refreshBtn?.classList.remove('spinning')
+	}
+}
+
+function setupLogsHandlers() {
+	const searchInput = document.getElementById('logs-search')
+	const clearSearchBtn = document.getElementById('logs-clear-search-btn')
+	const searchBtn = document.getElementById('logs-search-btn')
+
+	const applyFilter = () => {
+		logSearchQuery = searchInput?.value || ''
+		clearSearchBtn?.classList.toggle('visible', logSearchQuery.length > 0)
+		renderLogs()
+	}
+
+	searchInput?.addEventListener('input', debounce(applyFilter, 120))
+	searchInput?.addEventListener('keydown', (e) => {
+		if (e.key === 'Enter') applyFilter()
+	})
+	searchBtn?.addEventListener('click', applyFilter)
+	clearSearchBtn?.addEventListener('click', () => {
+		if (searchInput) searchInput.value = ''
+		applyFilter()
+	})
+
+	document.getElementById('refresh-logs-btn')?.addEventListener('click', () => loadLogs(true))
+
+	document.getElementById('copy-logs-btn')?.addEventListener('click', async () => {
+		if (rawLogLines.length === 0) {
+			showPrompt('No logs to copy', false)
+			return
+		}
+		const text = rawLogLines.join('\n')
+		try {
+			await navigator.clipboard.writeText(text)
+			showPrompt('Logs copied to clipboard')
+		} catch {
+			const ta = document.createElement('textarea')
+			ta.value = text
+			ta.style.position = 'fixed'
+			ta.style.opacity = '0'
+			document.body.appendChild(ta)
+			ta.select()
+			const ok = document.execCommand('copy')
+			ta.remove()
+			showPrompt(ok ? 'Logs copied to clipboard' : 'Failed to copy logs', ok)
+		}
+	})
+
+	document.getElementById('save-logs-btn')?.addEventListener('click', async () => {
+		if (rawLogLines.length === 0) {
+			showPrompt('No logs to save', false)
+			return
+		}
+		const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+		const outPath = `/storage/emulated/0/Download/nmfh_logs_${stamp}.txt`
+		const content = rawLogLines.join('\n')
+		const res = await exec(`cat <<'NMFH_LOG_EOF' > ${shellQuote(outPath)}\n${content}\nNMFH_LOG_EOF`)
+		if (res.errno === 0) {
+			showPrompt(`Saved to Download/nmfh_logs_${stamp}.txt`)
+		} else {
+			showPrompt('Failed to save logs', false)
+		}
+	})
+}
+
+// Home Events & Dialog Backdrop Close
+
+function setupHomeHandlers() {
+	const searchInput = document.getElementById('rules-search')
+	const clearBtn = document.getElementById('rules-clear-btn')
+	const searchBtn = document.getElementById('rules-search-btn')
+	const rulesListEl = document.getElementById('active-rules-list')
+
+	const applyFilter = () => {
+		ruleSearchQuery = searchInput?.value || ''
+		clearBtn?.classList.toggle('visible', ruleSearchQuery.length > 0)
+		renderActiveRules()
+	}
+
+	searchInput?.addEventListener('input', debounce(applyFilter, 120))
+	searchInput?.addEventListener('keydown', (e) => {
+		if (e.key === 'Enter') applyFilter()
+	})
+	searchBtn?.addEventListener('click', applyFilter)
+	clearBtn?.addEventListener('click', () => {
+		if (searchInput) searchInput.value = ''
+		applyFilter()
+	})
+
+	// Infinite scroll batch loading (kang bindhosts)
+	rulesListEl?.addEventListener('scroll', () => {
+		if (rulesListEl.scrollTop + rulesListEl.clientHeight >= rulesListEl.scrollHeight - 160) {
+			appendNextRulesBatch()
+		}
+	})
+
+	document.querySelectorAll('#rule-filter-tabs .filter-chip').forEach((chip) => {
+		chip.addEventListener('click', () => {
+			const nextTab = chip.dataset.ruleTab
+			if (!nextTab || nextTab === activeRuleTab) return
+			activeRuleTab = nextTab
+			document.querySelectorAll('#rule-filter-tabs .filter-chip').forEach((c) => {
+				c.classList.toggle('active', c.dataset.ruleTab === activeRuleTab)
+			})
+			renderActiveRules()
+		})
+	})
+
+	document.getElementById('refresh-rules-btn')?.addEventListener('click', () => refreshStatusAndRules(true))
+
+	const removeRulesBtn = document.getElementById('remove-rules-btn')
+	const removeRulesDialog = document.getElementById('remove-rules-dialog')
+	const removeCancelBtn = document.getElementById('remove-rules-cancel-btn')
+	const removeConfirmBtn = document.getElementById('remove-rules-confirm-btn')
+
+	removeRulesBtn?.addEventListener('click', () => removeRulesDialog?.showModal())
+	removeCancelBtn?.addEventListener('click', () => removeRulesDialog?.close())
+	removeConfirmBtn?.addEventListener('click', async () => {
+		removeRulesDialog?.close()
+		await configWriteChain
+		const res = await exec(
+			`[ -f ${PERSISTENT_DIR}/config.sh ] && . ${PERSISTENT_DIR}/config.sh; . ${MODDIR}/utils.sh && nmfh_cleanup_applied_rules && rm -rf ${PERSISTENT_DIR}/fake_files/* && nmfh_update_description`,
+		)
+		if (res.errno === 0) {
+			await Promise.all([refreshStatusAndRules(false), loadLogs()])
+			showPrompt('All NMFH rules removed')
+		} else {
+			showPrompt(res.stderr || 'Failed to remove NMFH rules', false)
+		}
+	})
+}
+
+function setupDialogBackdrops() {
+	document.querySelectorAll('dialog.m3-dialog').forEach((dialog) => {
+		dialog.addEventListener('click', (e) => {
+			if (e.target === dialog) dialog.close()
+		})
+	})
+}
+
+
+
+// init
+document.addEventListener('DOMContentLoaded', () => {
+	document.querySelectorAll('[unresolved]').forEach((el) => el.removeAttribute('unresolved'))
+
+	checkMMRL()
+	setupRipples()
+	setupDialogBackdrops()
+	setupHomeHandlers()
+	setupToggleListeners()
+	setupAppPicker()
+	setupApplyAndReset()
+	setupLogsHandlers()
+
+	document.querySelectorAll('.bottom-bar-item').forEach((btn) => {
+		btn.addEventListener('click', () => navigate(btn.dataset.page))
+	})
+
+	// Load initial state in parallel for fast startup
+	Promise.all([loadModuleVersion(), loadConfigIntoUI(), loadCustomWhiteouts(), refreshStatusAndRules(false)]).catch(
+		() => {},
+	)
+})
