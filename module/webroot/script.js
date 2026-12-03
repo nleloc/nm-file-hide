@@ -1,7 +1,33 @@
 import { exec, toast, listPackages, getPackagesInfo } from './assets/kernelsu.js'
 import './assets/mwc.js'
 
-document.querySelector('.preload-hidden')?.classList.remove('preload-hidden')
+document.querySelectorAll('.preload-hidden').forEach((el) => el.classList.remove('preload-hidden'))
+
+const navItems = Array.from(document.querySelectorAll('.bottom-nav__item[data-tab]'))
+const tabSections = Array.from(document.querySelectorAll('.ui-section[data-tab]'))
+
+function setActiveTab(tabName) {
+	for (const item of navItems) {
+		const active = item.dataset.tab === tabName
+		item.classList.toggle('is-active', active)
+		item.setAttribute('aria-selected', String(active))
+	}
+
+	for (const section of tabSections) {
+		section.classList.toggle('hidden', section.dataset.tab !== tabName)
+	}
+}
+
+for (const item of navItems) {
+	item.addEventListener('click', () => {
+		const targetTab = item.dataset.tab
+		if (!targetTab || item.classList.contains('is-active')) return
+		setActiveTab(targetTab)
+		window.scrollTo({ top: 0, behavior: 'instant' })
+	})
+}
+
+setActiveTab('status')
 
 const MODDIR = '/data/adb/modules/nmfh'
 const PERSISTENT_DIR = '/data/adb/nmfh'
@@ -624,17 +650,125 @@ document.getElementById('apply_now_btn').addEventListener('click', async () => {
 	await loadLogs()
 })
 
+const DEFAULT_TOGGLE_CONFIG_ENTRIES = [
+	['config_paths_hiding_all_user_apps', '1'],
+	['config_paths_hiding_uids', "''"],
+	['config_paths_hiding__data_local_tmp', '0'],
+	['config_paths_hiding__non_standard_sdcard', '0'],
+	['config_paths_hiding__non_standard_sdcard_android', '0'],
+	['config_hide_custom_recovery', '0'],
+	['config_custom_rom_all_user_apps', '1'],
+	['config_custom_rom_uids', "''"],
+	['config_hide_custom_rom_paths', '0'],
+	['config_hide_custom_rom_paths_2', '0'],
+	['config_hide_addon_d', '0'],
+	['config_hide_lineage_strings', '0'],
+	['config_hide_lineage_rc', '0'],
+	['config_spoof_libstagefright', '0'],
+	['config_rom_props', '0'],
+	['config_pif_props', '0'],
+]
+
+function buildResetTogglesCmd() {
+	const assignments = DEFAULT_TOGGLE_CONFIG_ENTRIES.map(([key, val]) => `"${key}=${val}"`).join(' ')
+	return [
+		`mkdir -p ${PERSISTENT_DIR}`,
+		`if [ ! -f ${PERSISTENT_DIR}/config.sh ]; then if [ -f ${MODDIR}/config.sh ]; then cp -f ${MODDIR}/config.sh ${PERSISTENT_DIR}/config.sh; else : > ${PERSISTENT_DIR}/config.sh; fi; fi`,
+		`for kv in ${assignments}; do k=\${kv%%=*}; if grep -q "^$k=" ${PERSISTENT_DIR}/config.sh 2>/dev/null; then sed -i "s|^$k=.*|$kv|" ${PERSISTENT_DIR}/config.sh; else printf '%s\\n' "$kv" >> ${PERSISTENT_DIR}/config.sh; fi; done`,
+	].join('; ')
+}
+
+function buildResetConfigCmd() {
+	const fallbackLines = [...DEFAULT_TOGGLE_CONFIG_ENTRIES, ['config_nmfh_logs', '0']]
+		.map(([key, val]) => `${key}=${val}`)
+		.join('\n')
+	return [
+		`mkdir -p ${PERSISTENT_DIR}`,
+		`if [ -f ${MODDIR}/config.sh ]; then cp -f ${MODDIR}/config.sh ${PERSISTENT_DIR}/config.sh; else cat <<'NMFH_CFG_EOF' > ${PERSISTENT_DIR}/config.sh\n${fallbackLines}\nNMFH_CFG_EOF\nfi`,
+	].join('; ')
+}
+
+function buildResetCustomWhiteoutsCmd() {
+	return `mkdir -p ${PERSISTENT_DIR} && : > ${PERSISTENT_DIR}/custom_whiteout.txt`
+}
+
 const resetDialog = document.getElementById('reset-dialog')
-document.getElementById('reset_settings').addEventListener('click', () => resetDialog.show())
+const resetDialogHeadline = resetDialog.querySelector('[slot="headline"]')
+const resetDialogForm = document.getElementById('reset-form')
+let pendingResetMode = null
+
+const RESET_ACTIONS = {
+	toggles: {
+		headline: 'Reset toggles',
+		message: 'Restore all toggles and target scopes to default values?',
+		successToast: 'Toggles reset',
+		run: async () => {
+			const res = await exec(buildResetTogglesCmd())
+			if (res.errno === 0) await loadConfigIntoUI(false)
+			return res
+		},
+	},
+	'custom-whiteouts': {
+		headline: 'Reset custom whiteouts',
+		message: 'Clear all custom whiteout rules?',
+		successToast: 'Custom whiteouts reset',
+		run: async () => {
+			const res = await exec(buildResetCustomWhiteoutsCmd())
+			if (res.errno === 0) {
+				document.getElementById('custom_whiteout_text_field').value = ''
+			}
+			return res
+		},
+	},
+	all: {
+		headline: 'Reset all',
+		message: 'Restore all default config values and clear custom whiteouts?',
+		successToast: 'All settings and custom whiteouts reset',
+		run: async () => {
+			const res = await exec(`${buildResetConfigCmd()} && ${buildResetCustomWhiteoutsCmd()}`)
+			if (res.errno === 0) {
+				await loadConfigIntoUI(false)
+				document.getElementById('custom_whiteout_text_field').value = ''
+			}
+			return res
+		},
+	},
+	settings: {
+		headline: 'Reset settings',
+		message: 'Restore default config values?',
+		successToast: 'Settings reset',
+		run: async () => {
+			const res = await exec(buildResetConfigCmd())
+			if (res.errno === 0) await loadConfigIntoUI(false)
+			return res
+		},
+	},
+}
+
+document.querySelectorAll('[data-reset-mode]').forEach((btn) => {
+	btn.addEventListener('click', () => {
+		const mode = btn.dataset.resetMode
+		const spec = RESET_ACTIONS[mode]
+		if (!spec) return
+		pendingResetMode = mode
+		resetDialogHeadline.textContent = spec.headline
+		resetDialogForm.textContent = spec.message
+		resetDialog.show()
+	})
+})
+
 resetDialog.addEventListener('close', async () => {
-	if (resetDialog.returnValue === 'confirm') {
-		const res = await exec(`cp -f ${MODDIR}/config.sh ${PERSISTENT_DIR}/config.sh`)
-		if (res.errno === 0) {
-			await loadConfigIntoUI(false)
-			toast('Settings reset')
-		} else {
-			toast(res.stderr || 'Reset failed')
-		}
+	const mode = pendingResetMode
+	pendingResetMode = null
+	if (resetDialog.returnValue !== 'confirm' || !mode) return
+	const spec = RESET_ACTIONS[mode]
+	if (!spec) return
+
+	const res = await spec.run()
+	if (res.errno === 0) {
+		toast(spec.successToast)
+	} else {
+		toast(res.stderr || 'Reset failed')
 	}
 })
 

@@ -15,7 +15,7 @@
 		</header>
 
 		<main class="page-content preload-hidden">
-			<section class="ui-section">
+			<section class="ui-section" data-tab="status">
 				<p class="section-label">Status</p>
 				<div class="card-group">
 					<div class="card-row" id="nm-status">
@@ -35,7 +35,7 @@
 				</div>
 			</section>
 
-			<section class="ui-section">
+			<section class="ui-section hidden" data-tab="toggle">
 				<p class="section-label">Paths hiding</p>
 				<div class="card-group">
 					<div class="card-row">
@@ -100,7 +100,7 @@
 				</div>
 			</section>
 
-			<section class="ui-section">
+			<section class="ui-section hidden" data-tab="toggle">
 				<p class="section-label">Custom ROM</p>
 				<div class="card-group">
 					<div class="card-row">
@@ -198,7 +198,17 @@
 				</div>
 			</section>
 
-			<section class="ui-section">
+			<section class="ui-section hidden" data-tab="toggle">
+				<div class="card-group">
+					<div class="card-row">
+						<div class="btn-row">
+							<md-filled-tonal-button id="reset_toggles_btn" class="btn-danger" data-reset-mode="toggles">Reset toggles</md-filled-tonal-button>
+						</div>
+					</div>
+				</div>
+			</section>
+
+			<section class="ui-section hidden" data-tab="custom-rules">
 				<p class="section-label">Custom whiteouts</p>
 				<div class="card-group sus-card">
 					<div class="card-row">
@@ -220,9 +230,19 @@
 				</div>
 			</section>
 
-			<section class="ui-section">
-				<p class="section-label">Settings</p>
+			<section class="ui-section hidden" data-tab="custom-rules">
 				<div class="card-group">
+					<div class="card-row">
+						<div class="btn-row">
+							<md-filled-tonal-button id="reset_custom_whiteouts_btn" class="btn-danger" data-reset-mode="custom-whiteouts">Reset custom whiteouts</md-filled-tonal-button>
+						</div>
+					</div>
+				</div>
+			</section>
+
+			<section class="ui-section" data-tab="status">
+				<p class="section-label">Settings</p>
+				<div class="card-group" style="margin-bottom: 5px;">
 					<div class="card-row">
 						<div class="card-row__body">
 							<span class="card-row__title">Logs</span>
@@ -235,7 +255,13 @@
 					<div class="card-row">
 						<div class="btn-row">
 							<md-filled-tonal-button id="apply_now_btn">Apply now</md-filled-tonal-button>
-							<md-outlined-button id="reset_settings">Reset</md-outlined-button>
+							<md-outlined-button id="reset_settings" data-reset-mode="settings">Reset Settings</md-outlined-button>
+						</div>
+					</div>
+
+					<div class="card-row">
+						<div class="btn-row">
+							<md-filled-tonal-button id="reset_all_from_custom_btn" class="btn-danger" data-reset-mode="all">Reset all</md-filled-tonal-button>
 						</div>
 					</div>
 				</div>
@@ -254,7 +280,7 @@
 				</div>
 			</section>
 
-			<section class="ui-section">
+			<section class="ui-section" data-tab="status">
 				<div class="section-header">
 					<p class="section-label">
 						Whiteout rules
@@ -287,6 +313,50 @@
 			</section>
 		</main>
 
+		<nav class="bottom-nav preload-hidden" aria-label="Primary navigation" role="tablist">
+			<div class="bottom-nav__inner">
+				<button type="button" class="bottom-nav__item is-active" role="tab" aria-selected="true" data-tab="status">
+					<span class="bottom-nav__icon-wrap">
+						<md-ripple></md-ripple>
+						<svg class="bottom-nav__icon bottom-nav__icon--outlined" viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm7 10c0 4.52-2.98 8.69-7 9.93-4.02-1.24-7-5.41-7-9.93V6.3l7-3.11 7 3.11V11zm-9 3.17l-2.59-2.58L6 13l4 4 8-8-1.41-1.42L10 14.17z" />
+						</svg>
+						<svg class="bottom-nav__icon bottom-nav__icon--filled" viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z" />
+						</svg>
+					</span>
+					<span class="bottom-nav__label">Status</span>
+				</button>
+
+				<button type="button" class="bottom-nav__item" role="tab" aria-selected="false" data-tab="toggle">
+					<span class="bottom-nav__icon-wrap">
+						<md-ripple></md-ripple>
+						<svg class="bottom-nav__icon bottom-nav__icon--outlined" viewBox="0 0 24 24" aria-hidden="true">
+							<rect x="2.5" y="7" width="19" height="10" rx="5" fill="none" stroke="currentColor" stroke-width="2" />
+							<circle cx="16.5" cy="12" r="2.5" />
+						</svg>
+						<svg class="bottom-nav__icon bottom-nav__icon--filled" viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M17 7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h10c2.76 0 5-2.24 5-5s-2.24-5-5-5zm0 8c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z" />
+						</svg>
+					</span>
+					<span class="bottom-nav__label">Toggle</span>
+				</button>
+
+				<button type="button" class="bottom-nav__item" role="tab" aria-selected="false" data-tab="custom-rules">
+					<span class="bottom-nav__icon-wrap">
+						<md-ripple></md-ripple>
+						<svg class="bottom-nav__icon bottom-nav__icon--outlined" viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M8 16h8v2H8zm0-4h8v2H8zm6-10H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z" />
+						</svg>
+						<svg class="bottom-nav__icon bottom-nav__icon--filled" viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" />
+						</svg>
+					</span>
+					<span class="bottom-nav__label">Custom Rules</span>
+				</button>
+			</div>
+		</nav>
+
 		<md-dialog id="reset-dialog">
 			<div slot="headline">Reset settings</div>
 			<form slot="content" id="reset-form" method="dialog">Restore default config values?</form>
@@ -307,6 +377,8 @@
 				<md-filled-button id="app-picker-confirm">Use selected</md-filled-button>
 			</div>
 		</md-dialog>
+
+		
 
 		<script type="module" src="./script.js"></script>
 	</body>
