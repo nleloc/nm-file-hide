@@ -257,6 +257,4 @@ if [ -f "${PERSISTENT_DIR}/custom_whiteout.txt" ]; then
 fi
 
 nmfh_update_description
-w_count=$(nmfh_count_whiteout_rules)
-r_count=$(nmfh_count_redirect_rules)
-nmfh_log "ok (whiteouts: ${w_count}, redirects: ${r_count})"
+nmfh_log "ok ($(nmfh_count_applied_rules) rules)"

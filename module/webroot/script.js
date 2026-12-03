@@ -493,7 +493,7 @@ function renderActiveRules() {
 			sourceList.length === 0
 				? activeRuleTab === 'redirect'
 					? 'No active NMFH redirect rules.'
-					: 'No active whiteout rules.'
+					: 'No active NMFH whiteout rules.'
 				: 'No matching rules found.'
     empty.textContent = label
 		listEl.appendChild(empty)
@@ -501,6 +501,15 @@ function renderActiveRules() {
 	}
 
 	appendNextRulesBatch()
+}
+
+function toAppliedRuleLine(r) {
+	const uid = r.uid ?? 0
+	const end = r.uid_end ?? uid
+	const scope =
+		uid === 0 && (end === 0 || end === 4294967295) ? 'range all' : uid === end ? `uid ${uid}` : `range ${uid}-${end}`
+	const excl = r.deny_start ? `${r.deny_start}-${r.deny_end || r.deny_start}` : '-'
+	return `${scope} ${excl} ${(r.virtual || '').replace(/(?<=.)\/+$/, '')}`
 }
 
 let isRefreshingStatus = false
@@ -513,7 +522,17 @@ async function refreshStatusAndRules(showFeedback = false) {
 
 	try {
 		const nmBin = await getNmBin()
-		const [verRes, listRes] = await Promise.all([exec(`${nmBin} version`), exec(`${nmBin} rule list --json`)])
+		const [verRes, listRes, appliedRes] = await Promise.all([
+			exec(`${nmBin} version`),
+			exec(`${nmBin} rule list --json`),
+			exec(`cat ${PERSISTENT_DIR}/.applied_rules 2>/dev/null`),
+		])
+		const appliedSet = new Set(
+			(appliedRes.errno === 0 ? appliedRes.stdout : '')
+				.split('\n')
+				.map((l) => l.trim().replace(/^range (\d+)-\1 /, 'uid $1 ').replace(/(?<=.)\/+$/, ''))
+				.filter(Boolean),
+		)
 
 		const rawVer = verRes.errno === 0 ? verRes.stdout.trim().split('\n')[0] : ''
 		const verNum = parseInt(rawVer, 10)
@@ -523,7 +542,7 @@ async function refreshStatusAndRules(showFeedback = false) {
 			try {
 				const parsed = JSON.parse(listRes.stdout)
 				if (Array.isArray(parsed)) {
-					whiteoutRules = parsed.filter((r) => Boolean(r.whiteout))
+					whiteoutRules = parsed.filter((r) => Boolean(r.whiteout) && appliedSet.has(toAppliedRuleLine(r)))
 					redirectRules = parsed.filter(
 						(r) => !r.whiteout && !r.virtual_dir && typeof r.real === 'string' && r.real.startsWith(`${PERSISTENT_DIR}/`),
 					)
@@ -895,7 +914,8 @@ function setupApplyAndReset() {
 			const res = await exec(`NMFH_MANUAL_RUN=1 sh ${MODDIR}/boot-completed.sh`)
 			await Promise.all([refreshStatusAndRules(false), loadLogs()])
 			if (res.errno === 0) {
-				showPrompt(`Applied (${whiteoutRules.length} whiteouts)`)
+				const totalRules = whiteoutRules.length + redirectRules.length
+				showPrompt(`Applied (${totalRules} rules)`)
 			} else {
 				showPrompt(res.stderr?.trim() || 'Apply failed — check NoMount status & Logs', false, 3200)
 			}

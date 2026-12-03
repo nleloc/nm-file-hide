@@ -18,12 +18,9 @@ nm_ver=$(nmfh_get_nm_version)
 
 echo "- NMFH Version: ${nmfh_ver:-unknown}"
 if [ "${ok}" = "1" ] && nmfh_is_nm_supported; then
-	rule_count=$(nmfh_count_whiteout_rules)
-  redirect_count=$(nmfh_count_redirect_rules)
 	echo "- Status: ✅ Active"
 	echo "- NoMount version: v${nm_ver}"
-	echo "- Whiteout rules: ${rule_count}"
-  [ "${redirect_count}" -gt 0 ] && echo "- NMFH Redirect rules: ${redirect_count}"
+  echo "- Active rules: $(nmfh_count_applied_rules)"
 else
 	echo "- Status: ❌ Inactive (${nm_ver:-NoMount not loaded})"
 fi

@@ -629,13 +629,12 @@ nmfh_apply_whiteout_line() {
 	done
   }
 
-nmfh_count_whiteout_rules() {
-  count=$("${NM_BIN}" rule list 2> /dev/null | grep -c "(whiteout)" | tr -d ' ')
-  printf '%s' "${count:-0}"
-}
-
-nmfh_count_redirect_rules() {
-	count=$("${NM_BIN}" rule list 2> /dev/null | grep -c " -> ${PERSISTENT_DIR}/" | tr -d ' ')
+nmfh_count_applied_rules() {
+	[ -f "${APPLIED_RULES_FILE}" ] || {
+		printf '0'
+		return 0
+	}
+	count=$(grep -c '[^[:space:]]' "${APPLIED_RULES_FILE}" 2> /dev/null | tr -d ' ')
 	printf '%s' "${count:-0}"
 }
 
@@ -646,8 +645,7 @@ nmfh_update_description() {
 	description="An addon for NoMount to hide files and paths"
 
 	if nmfh_is_nm_supported; then
-		rule_count=$(nmfh_count_whiteout_rules)
-    KSU_MODULE="${KSU_MODULE:-nmfh}" "${KSU_BIN}" module config set override.description "[✅ Active | NoMount: v${nm_version} | Whiteouts: ${rule_count}] ${description}" 2> /dev/null
+    KSU_MODULE="${KSU_MODULE:-nmfh}" "${KSU_BIN}" module config set override.description "[✅ Active | NoMount: v${nm_version} | NMFH Rules: $(nmfh_count_applied_rules)] ${description}" 2> /dev/null
 	else
     KSU_MODULE="${KSU_MODULE:-nmfh}" "${KSU_BIN}" module config set override.description "[❌ Inactive | NoMount: unavailable] ${description}" 2> /dev/null
 	fi
