@@ -1,6 +1,6 @@
 # NoMount File Hide
 
-An addon for NoMount to hide files, paths, and custom ROM traces.
+An addon for NoMount to hide files, and paths.
 
 ## Requirements
 

@@ -1,6 +1,16 @@
-### 1.1
-- kang bindhosts webui design language
+## NM File Hide
+An addon for NoMount to hide files and paths.
+
+---
+
+### 1.2
+- rewrite entire WebUI (inspired by bindhosts design language)
 - optimize scripts
+- support APatch module description overwrite
+- only show NMFH rules in Action, Description and WebUI
+- drop: Device, Android and Kernel version in Action
+
+Special thanks: RainyXeon
 
 ### 1.0
 - squash everything
