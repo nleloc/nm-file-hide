@@ -5,7 +5,7 @@ export PATH
 
 [ -z "${MODDIR}" ] && MODDIR=${0%/*}
 KSU_BIN=/data/adb/ksud
-KSU_MODULES_DIR=/data/adb/modules
+AP_BIN=/data/adb/apd
 NM_BIN=/data/adb/modules/nomount/bin/nm
 NM_BIN_UPDATE=/data/adb/modules_update/nomount/bin/nm
 PERSISTENT_DIR=/data/adb/nmfh
@@ -639,14 +639,21 @@ nmfh_count_applied_rules() {
 }
 
 nmfh_update_description() {
-	[ -x "${KSU_BIN}" ] || return 0
-
-	nm_version=$(nmfh_get_nm_version)
+	[ -x "${KSU_BIN}" ] || [ -x "${AP_BIN}" ] || return 0
 	description="An addon for NoMount to hide files and paths"
 
 	if nmfh_is_nm_supported; then
-    KSU_MODULE="${KSU_MODULE:-nmfh}" "${KSU_BIN}" module config set override.description "[✅ Active | NoMount: v${nm_version} | NMFH Rules: $(nmfh_count_applied_rules)] ${description}" 2> /dev/null
+		new_desc="[✅ Active | NoMount: v$(nmfh_get_nm_version) | NMFH Rules: $(nmfh_count_applied_rules)] ${description}"
 	else
-    KSU_MODULE="${KSU_MODULE:-nmfh}" "${KSU_BIN}" module config set override.description "[❌ Inactive | NoMount: unavailable] ${description}" 2> /dev/null
+		new_desc="[❌ Inactive | NoMount: unavailable] ${description}"
 	fi
+
+  # incase has mutiple binary (ksud and apd)
+	if [ -x "${KSU_BIN}" ]; then
+		KSU_MODULE="${KSU_MODULE:-nmfh}" "${KSU_BIN}" module config set override.description "${new_desc}" 2> /dev/null
+	fi
+	if [ -x "${AP_BIN}" ]; then
+		AP_MODULE="${AP_MODULE:-nmfh}" "${AP_BIN}" module config set override.description "${new_desc}" 2> /dev/null
+	fi
+	return 0
 }
