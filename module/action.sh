@@ -36,7 +36,3 @@ if [ "${config_custom_rom_blacklist_mode:-1}" != "0" ]; then
 else
 	echo "- Custom ROM Scope: Whitelist (${config_custom_rom_uids:-none})"
 fi
-
-echo "- Device: $(resetprop ro.product.manufacturer 2> /dev/null) $(resetprop ro.product.model 2> /dev/null) ($(resetprop ro.product.device 2> /dev/null))"
-echo "- Android: $(resetprop ro.build.version.release 2> /dev/null) (API $(resetprop ro.build.version.sdk 2> /dev/null))"
-echo "- Kernel: $(uname -r 2> /dev/null)"
