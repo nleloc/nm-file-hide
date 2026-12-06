@@ -1,0 +1,82 @@
+name: Check tag and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag is on main & versions match
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tag ${TAG} is not on main branch!"
+            exit 1
+          fi
+
+          prop_ver=$(grep '^version=' module/module.prop | head -n 1 | cut -d'=' -f2 | tr -d '\r')
+          if [ "${prop_ver}" != "${TAG}" ]; then
+            echo "::error::module/module.prop version (${prop_ver}) does not match tag (${TAG})"
+            exit 1
+          fi
+
+          case "${TAG}" in
+            *-*) ;;
+            *)
+              json_ver=$(jq -r '.version' update.json)
+              if [ "${json_ver}" != "${TAG}" ]; then
+                echo "::error::update.json version (${json_ver}) does not match tag (${TAG})"
+                exit 1
+              fi
+              ;;
+          esac
+
+      - name: Zip module
+        run: |
+          (cd module && zip -r9 ../nmfh.zip . -x '*.DS_Store')
+          unzip -l nmfh.zip
+
+      - name: Extract changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          ver="${TAG#v}"
+          awk -v tag="${TAG}" -v ver="${ver}" '
+            /^###[[:space:]]+/ {
+              if (found) exit
+              h = $0; sub(/^###[[:space:]]+/, "", h); gsub(/[[:space:]]+$/, "", h)
+              if (h == ver || h == tag) { found = 1; next }
+            }
+            found { print }
+          ' CHANGELOG.md > release_notes.md
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          args=(release create "${TAG}" nmfh.zip --title "NMFH ${TAG}")
+          case "${TAG}" in
+            *-*) args+=(--prerelease) ;;
+          esac
+
+          if grep -q '[^[:space:]]' release_notes.md; then
+            args+=(--notes-file release_notes.md)
+          else
+            args+=(--generate-notes)
+          fi
+
+          gh "${args[@]}"
