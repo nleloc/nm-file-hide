@@ -470,8 +470,9 @@ function renderActiveRules() {
 	if (whiteoutTabCount) whiteoutTabCount.textContent = String(whiteoutRules.length)
 	if (redirectTabCount) redirectTabCount.textContent = String(redirectRules.length)
 
+	if (countEl) countEl.textContent = String(whiteoutRules.length + redirectRules.length)
+
 	const sourceList = activeRuleTab === 'redirect' ? redirectRules : whiteoutRules
-	if (countEl) countEl.textContent = String(sourceList.length)
 
 	const q = ruleSearchQuery.trim().toLowerCase()
 	filteredRules = sourceList.filter((rule) => {
