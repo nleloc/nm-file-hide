@@ -286,6 +286,11 @@ body {
 	transition: background-color 0.25s ease, color 0.25s ease;
 }
 
+#status-box h2 {
+	font-size: 1.25rem;
+	font-weight: 700;
+}
+
 #status-box.is-error {
 	background-color: var(--md-sys-color-error-container);
 	color: var(--md-sys-color-on-error-container);
@@ -302,14 +307,26 @@ body {
 .status-chip {
 	display: inline-flex;
 	align-items: center;
-	gap: 5px;
-	padding: 3px 10px;
-	border-radius: 999px;
-	font-size: 0.76rem;
+	padding: 3px 8px;
+	border-radius: 6px;
+	font-size: 0.74rem;
 	font-weight: 600;
+	line-height: 1.4;
 	background-color: color-mix(in srgb, currentColor 14%, transparent);
 	color: inherit;
 	white-space: nowrap;
+	flex-shrink: 0;
+	transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.status-chip--ok {
+	background-color: var(--md-sys-color-primary);
+	color: var(--md-sys-color-on-primary);
+}
+
+.status-chip--error {
+	background-color: var(--md-sys-color-error);
+	color: var(--md-sys-color-on-error);
 }
 
 #status-text {

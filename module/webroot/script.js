@@ -566,14 +566,16 @@ async function refreshStatusAndRules(showFeedback = false) {
 		const statusText = document.getElementById('status-text')
 
 		statusBox?.classList.toggle('is-error', !supported)
+		statusChip?.classList.toggle('status-chip--ok', supported)
+		statusChip?.classList.toggle('status-chip--error', !supported)
 
 		if (supported) {
-			if (statusChip) statusChip.textContent = 'Working'
-			if (statusText) statusText.textContent = `Version: v${rawVer}`
+			if (statusChip) statusChip.textContent = 'Active'
+			if (statusText) statusText.textContent = `NoMount v${rawVer}`
 		} else {
-			if (statusChip) statusChip.textContent = 'Not working'
+			if (statusChip) statusChip.textContent = 'Inactive'
 			if (statusText) {
-				statusText.textContent = rawVer ? `Version: v${rawVer} (requires v22+)` : 'Version: unavailable'
+				statusText.textContent = rawVer ? `NoMount v${rawVer} (requires v22+)` : 'NoMount unavailable'
 			}
 		}
 		renderActiveRules()
