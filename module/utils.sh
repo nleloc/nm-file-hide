@@ -643,9 +643,9 @@ nmfh_update_description() {
 	description="An addon for NoMount to hide files and paths"
 
 	if nmfh_is_nm_supported; then
-		new_desc="[✅ Active | NoMount: v$(nmfh_get_nm_version) | NMFH Rules: $(nmfh_count_applied_rules)] ${description}"
+		new_desc="[✅ Active | NMFH Rules: $(nmfh_count_applied_rules)] ${description}"
 	else
-		new_desc="[❌ Inactive | NoMount: unavailable] ${description}"
+		new_desc="[❌ Inactive | NoMount unavailable] ${description}"
 	fi
 
   # incase has mutiple binary (ksud and apd)
