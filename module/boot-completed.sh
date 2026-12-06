@@ -130,15 +130,12 @@ fi
 if [ "${config_rom_props}" = "1" ]; then
 	if command -v resetprop > /dev/null 2>&1; then
 		nmfh_log "Removing custom ROM props..."
-		resetprop 2> /dev/null | grep -iE "^\[[^]]*(${CUSTOM_ROM_NAMES})[^]]*\]|^\[ro\.cm\." | sed -n 's/^\[\([^]]*\)\].*/\1/p' | while IFS= read -r prop; do
+		resetprop 2> /dev/null | grep -iE "^\[[^]]*(${CUSTOM_ROM_NAMES})[^]]*\]|^\[ro\.(${CUSTOM_ROM_PROP_PREFIXES})\.|^\[ro\.modversion\]" | sed -n 's/^\[\([^]]*\)\].*/\1/p' | while IFS= read -r prop; do
 			[ -n "${prop}" ] || continue
 			if resetprop -d "${prop}" 2> /dev/null; then
 				nmfh_log "deleted ${prop}"
 			fi
 		done
-		if [ -n "$(resetprop ro.modversion 2> /dev/null)" ]; then
-			resetprop -d "ro.modversion" 2> /dev/null && nmfh_log "deleted ro.modversion"
-		fi
 	else
 		nmfh_log "WARN: resetprop not found, skipped custom ROM props"
 	fi

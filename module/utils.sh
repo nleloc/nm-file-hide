@@ -11,7 +11,13 @@ NM_BIN_UPDATE=/data/adb/modules_update/nomount/bin/nm
 PERSISTENT_DIR=/data/adb/nmfh
 APPLIED_RULES_FILE="${PERSISTENT_DIR}/.applied_rules"
 USER_APP_UID_RANGE="10000-19999"
-CUSTOM_ROM_NAMES="lineage|infinity|evolution|crdroid|mistos|axion|pixelos|rising|lunaris|halcyon|havoc|alphadroid|bliss|calyx|derpfest|graphene|lmodroid|lumine|matrixx|clover|yaap|aospa"
+
+## custom rom name
+# unique name (does not match the system's)
+CUSTOM_ROM_NAMES="lineage|infinity|evolution|crdroid|mistos|axion|pixelos|pixelexperience|rising|lunaris|halcyon|havoc|alphadroid|bliss|calyx|derpfest|graphene|lmodroid|lumine|matrixx|clover|yaap|aospa|cherish|corvus|bananadroid|ricedroid|afterlife|voltageos|arrowos|sparkos|superioros|projectelixir"
+
+# names could conflict with important props (too short, etc)
+CUSTOM_ROM_PROP_PREFIXES="cm|voltage|spark|arrow|superior|elixir|ancient|awaken|derp"
 
 if [ ! -x "${NM_BIN}" ] && [ -x "${NM_BIN_UPDATE}" ]; then
 	NM_BIN="${NM_BIN_UPDATE}"
