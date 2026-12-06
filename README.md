@@ -1,6 +1,6 @@
 # NoMount File Hide
 
-An addon for NoMount to hide files, and paths.
+An addon for NoMount to hide files and paths.
 
 ## Requirements
 
