@@ -561,27 +561,23 @@ nmfh_apply_whiteout_line() {
 			nmfh_load_pkg_cache
 			resolved_excl=$(nmfh_resolve_pkg_uids "${excl_spec}")
 			if [ -z "${resolved_excl}" ]; then
-				nmfh_log "SKIP excluded package not found: ${excl_spec}"
+				nmfh_log "WARN custom whiteout ${vpath}: excluded package not found (${excl_spec}), applying without exclusion"
 			else
 				first_excl=${resolved_excl%% *}
 				excl_range="${first_excl}-${first_excl}"
 			fi
 		else
-      case "${excl_spec}" in
+			case "${excl_spec}" in
 				*-*)
-					elo=${excl_spec%-*}
-					ehi=${excl_spec#*-}
-					case "${elo}${ehi}" in
-						'' | *[!0-9]*)
-							nmfh_log "SKIP invalid excluded range: ${excl_spec}"
-							;;
-						*)
-							excl_range="${elo}-${ehi}"
-							;;
-					esac
+					if ! nmfh_parse_uid_range "${excl_spec}"; then
+						nmfh_log "SKIP custom whiteout ${vpath}: invalid excluded range (${excl_spec})"
+						return 0
+					fi
+					excl_range="${NMFH_RANGE_LO}-${NMFH_RANGE_HI}"
 					;;
 				*[!0-9]* | '')
-					nmfh_log "SKIP invalid excluded UID: ${excl_spec}"
+					nmfh_log "SKIP custom whiteout ${vpath}: invalid excluded UID (${excl_spec})"
+					return 0
 					;;
 				*)
 					excl_range="${excl_spec}-${excl_spec}"
@@ -594,7 +590,7 @@ nmfh_apply_whiteout_line() {
 		rec_mode=""
 		rec_uid=""
 		rec_excl="-"
-		set -- --whiteout
+		set --
 
 		case "${target}" in
 			all)
@@ -603,22 +599,19 @@ nmfh_apply_whiteout_line() {
 				rec_uid="all"
 				;;
 			*-*)
-				tlo=${target%-*}
-				thi=${target#*-}
-				case "${tlo}${thi}" in
-					'' | *[!0-9]*)
-						nmfh_log "SKIP custom whiteout ${vpath}: invalid UID range (${target})"
-						continue
-						;;
-				esac
-				if [ "${tlo}" -gt "${thi}" ]; then
-					tmp=${tlo}
-					tlo=${thi}
-					thi=${tmp}
+				if ! nmfh_parse_uid_range "${target}"; then
+					nmfh_log "SKIP custom whiteout ${vpath}: invalid UID range (${target})"
+					continue
 				fi
-				set -- "$@" --uid-range "${tlo}-${thi}"
-				rec_mode="range"
-				rec_uid="${tlo}-${thi}"
+				if [ "${NMFH_RANGE_LO}" -eq "${NMFH_RANGE_HI}" ] && [ -z "${excl_range}" ]; then
+					set -- "$@" --uid "${NMFH_RANGE_LO}"
+					rec_mode="uid"
+					rec_uid="${NMFH_RANGE_LO}"
+				else
+					set -- "$@" --uid-range "${NMFH_RANGE_LO}-${NMFH_RANGE_HI}"
+					rec_mode="range"
+					rec_uid="${NMFH_RANGE_LO}-${NMFH_RANGE_HI}"
+				fi
 				;;
 			*[!0-9]* | '')
 				nmfh_log "SKIP custom whiteout ${vpath}: invalid target (${target})"
@@ -631,12 +624,12 @@ nmfh_apply_whiteout_line() {
 				;;
 		esac
 
-    if [ -n "${excl_range}" ]; then
+		if [ -n "${excl_range}" ]; then
 			set -- "$@" --uid-excluded "${excl_range}"
 			rec_excl="${excl_range}"
 		fi
 
-		err=$("${NM_BIN}" rule add "$@" "${vpath}" 2>&1)
+		err=$("${NM_BIN}" rule add --whiteout "${vpath}" "$@" 2>&1)
 		if [ $? -eq 0 ]; then
 			nmfh_record_rule "${rec_mode}" "${rec_uid}" "${rec_excl}" "${vpath}"
 			nmfh_log "custom whiteout ${vpath} [${rec_uid}${excl_range:+ !${excl_range}}]"
