@@ -503,7 +503,7 @@ nmfh_find_custom_rom() {
 # Format: <vpath> [pkg | uid | start-end | all] [!excl_pkg | !excl_uid | !start-end]
 nmfh_apply_whiteout_line() {
 	line=$(printf '%s' "$1" | tr -d '\r')
-	trimmed=$(printf '%s' "${line}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+	trimmed=$(printf '%s' "${line}" | sed 's/^[[:space:]]*//; s/[[:space:]]#.*$//; s/[[:space:]]*$//')
 	case "${trimmed}" in
 		'' | \#*) return 0 ;;
 	esac
@@ -513,8 +513,15 @@ nmfh_apply_whiteout_line() {
 	set -- ${trimmed}
 	set +f
 
-	vpath=$(printf '%s' "$1" | sed 's|^/sdcard|/storage/emulated/0|')
+	vpath=$1
 	shift || return 0
+	case "${vpath}" in
+		/sdcard) vpath="/storage/emulated/0" ;;
+		/sdcard/*) vpath="/storage/emulated/0${vpath#/sdcard}" ;;
+	esac
+	while [ "${vpath}" != "/" ] && [ "${vpath%/}" != "${vpath}" ]; do
+		vpath=${vpath%/}
+	done
 
 	case "${vpath}" in
 		/*) ;;
