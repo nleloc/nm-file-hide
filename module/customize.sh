@@ -52,8 +52,7 @@ else
 	done < "${MODPATH}/config.sh"
 fi
 
-# Reset fake_files folder
-rm -rf "${PERSISTENT_DIR}/fake_files"
+# Ensure fake_files folder
 mkdir -p "${PERSISTENT_DIR}/fake_files"
 
 # Set script permissions
