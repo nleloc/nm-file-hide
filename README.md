@@ -21,4 +21,4 @@ An addon for NoMount to hide files and paths.
 
 ## License
 
-NMFH is licensed under [MIT LICENSE](./LICENSE).
+NMFH is licensed under [AGPLv3](./LICENSE).
