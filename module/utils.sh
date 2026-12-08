@@ -586,6 +586,7 @@ nmfh_apply_whiteout_line() {
 		fi
 	fi
 
+	set -f
 	for target in ${uid_targets}; do
 		rec_mode=""
 		rec_uid=""
@@ -637,7 +638,8 @@ nmfh_apply_whiteout_line() {
 			nmfh_log "FAILED custom whiteout ${vpath} [${rec_uid}]${err:+ (${err})}"
 		fi
 	done
-  }
+	set +f
+}
 
 nmfh_count_applied_rules() {
 	[ -f "${APPLIED_RULES_FILE}" ] || {
