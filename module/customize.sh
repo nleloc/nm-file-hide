@@ -39,6 +39,11 @@ fi
 if [ ! -f "${PERSISTENT_DIR}/config.sh" ]; then
 	cp "${MODPATH}/config.sh" "${PERSISTENT_DIR}/config.sh"
 else
+	# ensure existing config.sh ends with a newline before appending
+	if [ -s "${PERSISTENT_DIR}/config.sh" ] && [ -n "$(tail -c 1 "${PERSISTENT_DIR}/config.sh" 2> /dev/null)" ]; then
+		printf '\n' >> "${PERSISTENT_DIR}/config.sh"
+	fi
+
 	while IFS='=' read -r key value || [ -n "${key}" ]; do
 		trimmed=$(printf '%s' "${key}" | sed 's/^[[:space:]]*//')
 		case "${trimmed}" in
@@ -46,7 +51,7 @@ else
 		esac
 
 		if ! grep -q "^${trimmed}=" "${PERSISTENT_DIR}/config.sh"; then
-			echo "${trimmed}=${value}" >> "${PERSISTENT_DIR}/config.sh"
+			printf '%s=%s\n' "${trimmed}" "${value}" >> "${PERSISTENT_DIR}/config.sh"
 			ui_print "- Added missing config: ${trimmed}=${value}"
 		fi
 	done < "${MODPATH}/config.sh"
