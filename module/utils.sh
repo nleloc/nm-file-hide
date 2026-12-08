@@ -267,6 +267,27 @@ nmfh_is_pkg_name() {
 	esac
 }
 
+# parse "<lo>-<hi>" into NMFH_RANGE_LO and NMFH_RANGE_HI (swapping if lo > hi)
+nmfh_parse_uid_range() {
+	_spec=$1
+	_lo=${_spec%-*}
+	_hi=${_spec#*-}
+	if [ -z "${_lo}" ] || [ -z "${_hi}" ]; then
+		return 1
+	fi
+	case "${_lo}${_hi}" in
+		*[!0-9]*) return 1 ;;
+	esac
+	if [ "${_lo}" -gt "${_hi}" ]; then
+		_tmp=${_lo}
+		_lo=${_hi}
+		_hi=${_tmp}
+	fi
+	NMFH_RANGE_LO=${_lo}
+	NMFH_RANGE_HI=${_hi}
+	return 0
+}
+
 # Resolve an Android package name (e.g. com.vnid) to its UID(s)
 nmfh_resolve_pkg_uids() {
 	pkg=$1
@@ -307,58 +328,40 @@ nmfh_build_scope_rules() {
 	intervals=""
 	set -f
 	for token in ${raw_uids}; do
-		set +f
 		case "${token}" in
 			*-*)
-				lo=${token%-*}
-				hi=${token#*-}
-				case "${lo}${hi}" in
-					'' | *[!0-9]*)
-						nmfh_log "SKIP invalid UID range: ${token}"
-						set -f
-						continue
-						;;
-				esac
-				if [ "${lo}" -gt "${hi}" ]; then
-					tmp=${lo}
-					lo=${hi}
-					hi=${tmp}
+				if ! nmfh_parse_uid_range "${token}"; then
+					nmfh_log "SKIP invalid UID range: ${token}"
+					continue
 				fi
-				intervals="${intervals}${lo} ${hi}
+				intervals="${intervals}${NMFH_RANGE_LO} ${NMFH_RANGE_HI}
 "
-        ;;
+				;;
 			*)
 				if nmfh_is_pkg_name "${token}"; then
-					nmfh_load_pkg_cache || {
-						set -f
-						continue
-					}
+					nmfh_load_pkg_cache || continue
 					resolved=$(nmfh_resolve_pkg_uids "${token}")
 					if [ -z "${resolved}" ]; then
 						nmfh_log "SKIP package not found: ${token}"
-						set -f
 						continue
 					fi
 					for ruid in ${resolved}; do
 						intervals="${intervals}${ruid} ${ruid}
 "
-          done
-          set -f
-          continue
+					done
+					continue
 				fi
 
 				case "${token}" in
 					'' | *[!0-9]*)
 						nmfh_log "SKIP invalid target: ${token}"
-						set -f
 						continue
 						;;
 				esac
 				intervals="${intervals}${token} ${token}
 "
-        ;;
+				;;
 		esac
-		set -f
 	done
 	set +f
 
@@ -370,6 +373,7 @@ nmfh_build_scope_rules() {
 	fi
 
 	NMFH_SCOPE_CACHE_RULES=$(printf '%s' "${intervals}" | sort -n -k1,1 -k2,2 | awk -v bl="${bl_mode}" -v blo="${USER_APP_UID_RANGE%-*}" -v bhi="${USER_APP_UID_RANGE#*-}" '
+		BEGIN { blo += 0; bhi += 0 }
 		NF == 2 {
 			a = $1 + 0; b = $2 + 0
 			if (bl != "0") {
