@@ -3,7 +3,13 @@
 PATH="/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:${PATH}"
 export PATH
 
-[ -z "${MODDIR}" ] && MODDIR=${0%/*}
+if [ -z "${MODDIR}" ]; then
+	case "$0" in
+		*/*) MODDIR=${0%/*} ;;
+		*) MODDIR="/data/adb/modules/nmfh" ;;
+	esac
+	[ -f "${MODDIR}/utils.sh" ] || MODDIR="/data/adb/modules/nmfh"
+fi
 KSU_BIN=/data/adb/ksud
 AP_BIN=/data/adb/apd
 NM_BIN=/data/adb/modules/nomount/bin/nm
