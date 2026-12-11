@@ -681,6 +681,44 @@ nmfh_count_applied_rules() {
 	printf '%s' "${count:-0}"
 }
 
+# remove a single rule entry from .applied_rules (used by WebUI per-rule delete)
+nmfh_unrecord_rule() {
+	[ -f "${APPLIED_RULES_FILE}" ] || return 0
+	t_mode=$1
+	t_uid=$2
+	t_excl=${3:--}
+	t_vpath=$4
+	[ -n "${t_vpath}" ] || return 1
+
+	tmp_file="${APPLIED_RULES_FILE}.tmp.$$"
+	awk -v tm="${t_mode}" -v tu="${t_uid}" -v te="${t_excl}" -v tv="${t_vpath}" '
+		function norm_vpath(p) {
+			while (length(p) > 1 && substr(p, length(p), 1) == "/") {
+				p = substr(p, 1, length(p) - 1)
+			}
+			return p
+		}
+		BEGIN { tv = norm_vpath(tv) }
+		{
+			line = $0
+			sub(/^[[:space:]]+/, "", line)
+			if (line == "") next
+			n = split(line, f, " ")
+			if (n < 4) { print; next }
+			m = f[1]; u = f[2]; e = f[3]
+			v = substr(line, length(m) + length(u) + length(e) + 4)
+			v = norm_vpath(v)
+			if (m == "range" && index(u, "-") > 0) {
+				split(u, r, "-")
+				if (r[1] == r[2]) { m = "uid"; u = r[1] }
+			}
+			if (m == tm && u == tu && e == te && v == tv) next
+			if (tm == "range" && tu == "all" && m == "uid" && u == "0" && e == te && v == tv) next
+			print
+		}
+	' "${APPLIED_RULES_FILE}" > "${tmp_file}" 2> /dev/null && mv -f "${tmp_file}" "${APPLIED_RULES_FILE}" || rm -f "${tmp_file}"
+}
+
 nmfh_update_description() {
 	[ -x "${KSU_BIN}" ] || [ -x "${AP_BIN}" ] || return 0
 	description="An addon for NoMount to hide files and paths"

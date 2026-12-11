@@ -435,6 +435,10 @@ function createRuleRowElement(rule) {
 		const nmBin = await getNmBin()
 		const res = await exec(buildDeleteRuleCmd(nmBin, rule))
 		if (res.errno === 0) {
+			const parts = ruleToAppliedParts(rule)
+			await exec(
+				`MODDIR=${MODDIR} . ${MODDIR}/utils.sh && nmfh_unrecord_rule ${shellQuote(parts.mode)} ${shellQuote(parts.uid)} ${shellQuote(parts.excl)} ${shellQuote(parts.vpath)} && nmfh_update_description`,
+			)
 			showPrompt(`Removed ${rule.virtual}`)
 			await refreshStatusAndRules()
 		} else {
@@ -504,13 +508,26 @@ function renderActiveRules() {
 	appendNextRulesBatch()
 }
 
-function toAppliedRuleLine(r) {
+function ruleToAppliedParts(r) {
 	const uid = r.uid ?? 0
 	const end = r.uid_end ?? uid
-	const scope =
-		uid === 0 && (end === 0 || end === 4294967295) ? 'range all' : uid === end ? `uid ${uid}` : `range ${uid}-${end}`
+	let mode = 'range'
+	let uidArg = `${uid}-${end}`
+	if (uid === 0 && (end === 0 || end === 4294967295)) {
+		mode = 'range'
+		uidArg = 'all'
+	} else if (uid === end) {
+		mode = 'uid'
+		uidArg = String(uid)
+	}
 	const excl = r.deny_start ? `${r.deny_start}-${r.deny_end || r.deny_start}` : '-'
-	return `${scope} ${excl} ${(r.virtual || '').replace(/(?<=.)\/+$/, '')}`
+	const vpath = (r.virtual || '').replace(/(.+?)\/+$/, '$1')
+	return { mode, uid: uidArg, excl, vpath }
+}
+
+function toAppliedRuleLine(r) {
+	const p = ruleToAppliedParts(r)
+	return `${p.mode} ${p.uid} ${p.excl} ${p.vpath}`
 }
 
 let isRefreshingStatus = false
