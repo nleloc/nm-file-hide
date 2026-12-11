@@ -10,6 +10,7 @@ NM_BIN=/data/adb/modules/nomount/bin/nm
 NM_BIN_UPDATE=/data/adb/modules_update/nomount/bin/nm
 PERSISTENT_DIR=/data/adb/nmfh
 APPLIED_RULES_FILE="${PERSISTENT_DIR}/.applied_rules"
+LOCK_DIR="${PERSISTENT_DIR}/.lock"
 USER_APP_UID_RANGE="10000-19999"
 
 ## custom rom name
@@ -62,6 +63,30 @@ nmfh_wait_nomount() {
 		elapsed=$((elapsed + 1))
 	done
 	return 1
+}
+
+nmfh_acquire_lock() {
+	lock_wait=${1:-30}
+	lock_elapsed=0
+	mkdir -p "${PERSISTENT_DIR}" 2> /dev/null
+	while ! mkdir "${LOCK_DIR}" 2> /dev/null; do
+		if [ -f "${LOCK_DIR}/pid" ]; then
+			lock_pid=$(cat "${LOCK_DIR}/pid" 2> /dev/null)
+			if [ -n "${lock_pid}" ] && ! kill -0 "${lock_pid}" 2> /dev/null; then
+				rm -rf "${LOCK_DIR}" 2> /dev/null
+				continue
+			fi
+		fi
+		[ "${lock_elapsed}" -ge "${lock_wait}" ] && return 1
+		sleep 1
+		lock_elapsed=$((lock_elapsed + 1))
+	done
+	printf '%s\n' "$$" > "${LOCK_DIR}/pid" 2> /dev/null
+	return 0
+}
+
+nmfh_release_lock() {
+	rm -rf "${LOCK_DIR}" 2> /dev/null
 }
 
 clone_perm() {

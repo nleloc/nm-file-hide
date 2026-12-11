@@ -1176,7 +1176,7 @@ function setupHomeHandlers() {
 		removeRulesDialog?.close()
 		await configWriteChain
 		const res = await exec(
-			`[ -f ${PERSISTENT_DIR}/config.sh ] && . ${PERSISTENT_DIR}/config.sh; . ${MODDIR}/utils.sh && nmfh_cleanup_applied_rules && rm -rf ${PERSISTENT_DIR}/fake_files/* && nmfh_update_description`,
+			`[ -f ${PERSISTENT_DIR}/config.sh ] && . ${PERSISTENT_DIR}/config.sh; . ${MODDIR}/utils.sh && nmfh_acquire_lock 10 && { trap 'nmfh_release_lock' EXIT; nmfh_cleanup_applied_rules && rm -rf ${PERSISTENT_DIR}/fake_files && mkdir -p ${PERSISTENT_DIR}/fake_files && nmfh_update_description; }`,
 		)
 		if (res.errno === 0) {
 			await Promise.all([refreshStatusAndRules(false), loadLogs()])

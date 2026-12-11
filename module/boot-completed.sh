@@ -12,6 +12,15 @@ else
   nmfh_log "boot-completed.sh started"
 fi
 
+lock_wait=30
+[ "${NMFH_MANUAL_RUN}" = "1" ] && lock_wait=15
+if ! nmfh_acquire_lock "${lock_wait}"; then
+	nmfh_log "ERROR: Another NMFH apply/cleanup is already running"
+	[ "${NMFH_MANUAL_RUN}" = "1" ] && exit 1
+	exit 0
+fi
+trap 'nmfh_release_lock' EXIT INT TERM
+
 # wait for NoMount (waits longer at boot)
 nm_wait=20
 [ "${NMFH_MANUAL_RUN}" = "1" ] && nm_wait=3
