@@ -537,93 +537,115 @@ function ruleToAppliedParts(r) {
 	return { mode, uid: uidArg, excl, vpath }
 }
 
-function toAppliedRuleLine(r) {
+function matchesAppliedSet(appliedSet, r) {
 	const p = ruleToAppliedParts(r)
-	return `${p.mode} ${p.uid} ${p.excl} ${p.vpath}`
+	if (appliedSet.has(`${p.mode} ${p.uid} ${p.excl} ${p.vpath}`)) return true
+	if ((r.uid ?? 0) === 0 && (r.uid_end ?? 0) === 0) {
+		return appliedSet.has(`uid 0 ${p.excl} ${p.vpath}`)
+	}
+	return false
 }
 
-let isRefreshingStatus = false
-async function refreshStatusAndRules(showFeedback = false) {
-	if (isRefreshingStatus) return
-	isRefreshingStatus = true
+let activeRefreshPromise = null
+let pendingRefresh = false
+let pendingRefreshFeedback = false
+
+function refreshStatusAndRules(showFeedback = false) {
+	if (activeRefreshPromise) {
+		pendingRefresh = true
+		pendingRefreshFeedback = pendingRefreshFeedback || showFeedback
+		return activeRefreshPromise
+	}
 
 	const refreshBtn = document.getElementById('refresh-rules-btn')
 	refreshBtn?.classList.add('spinning')
 
-	try {
-		const nmBin = await getNmBin()
-		const [verRes, listRes, appliedRes] = await Promise.all([
-			exec(`${nmBin} version`),
-			exec(`${nmBin} rule list --json`),
-			exec(`cat ${PERSISTENT_DIR}/.applied_rules 2>/dev/null`),
-		])
-		const appliedSet = new Set(
-			(appliedRes.errno === 0 ? appliedRes.stdout : '')
-				.split('\n')
-				.map((l) => l.trim().replace(/^range (\d+)-\1 /, 'uid $1 ').replace(/(?<=.)\/+$/, ''))
-				.filter(Boolean),
-		)
+	activeRefreshPromise = (async () => {
+		let feedback = showFeedback
+		try {
+			do {
+				pendingRefresh = false
+				pendingRefreshFeedback = false
 
-		const rawVer = verRes.errno === 0 ? verRes.stdout.trim().split('\n')[0] : ''
-		const verNum = parseInt(rawVer, 10)
-		const supported = Boolean(rawVer && !Number.isNaN(verNum) && verNum >= 22)
+				const nmBin = await getNmBin()
+				const [verRes, listRes, appliedRes] = await Promise.all([
+					exec(`${nmBin} version`),
+					exec(`${nmBin} rule list --json`),
+					exec(`cat ${PERSISTENT_DIR}/.applied_rules 2>/dev/null`),
+				])
+				const appliedSet = new Set(
+					(appliedRes.errno === 0 ? appliedRes.stdout : '')
+						.split(/\r?\n/)
+						.map((l) => l.trim().replace(/^range (\d+)-\1 /, 'uid $1 ').replace(/(.+?)\/+$/, '$1'))
+						.filter(Boolean),
+				)
 
-		if (listRes.errno === 0 && listRes.stdout.trim()) {
-			try {
-				const parsed = JSON.parse(listRes.stdout)
-				if (Array.isArray(parsed)) {
-					whiteoutRules = parsed.filter((r) => Boolean(r.whiteout) && appliedSet.has(toAppliedRuleLine(r)))
-					redirectRules = parsed.filter(
-						(r) => !r.whiteout && !r.virtual_dir && typeof r.real === 'string' && r.real.startsWith(`${PERSISTENT_DIR}/`),
-					)
+				const rawVer = verRes.errno === 0 ? verRes.stdout.trim().split(/\r?\n/)[0] : ''
+				const verNum = parseInt(rawVer, 10)
+				const supported = Boolean(rawVer && !Number.isNaN(verNum) && verNum >= 22)
+
+				if (listRes.errno === 0 && listRes.stdout.trim()) {
+					try {
+						const parsed = JSON.parse(listRes.stdout)
+						if (Array.isArray(parsed)) {
+							whiteoutRules = parsed.filter((r) => Boolean(r.whiteout) && matchesAppliedSet(appliedSet, r))
+							redirectRules = parsed.filter(
+								(r) =>
+									!r.whiteout && !r.virtual_dir && typeof r.real === 'string' && r.real.startsWith(`${PERSISTENT_DIR}/`),
+							)
+						} else {
+							whiteoutRules = []
+							redirectRules = []
+						}
+					} catch {
+						whiteoutRules = []
+						redirectRules = []
+					}
 				} else {
 					whiteoutRules = []
 					redirectRules = []
 				}
-			} catch {
-				whiteoutRules = []
-				redirectRules = []
-			}
-		} else {
-			whiteoutRules = []
-			redirectRules = []
+
+				// Update Status Card
+				const statusBox = document.getElementById('status-box')
+				const statusChip = document.getElementById('status-chip')
+				const statusText = document.getElementById('status-text')
+
+				statusBox?.classList.toggle('is-error', !supported)
+				statusChip?.classList.toggle('status-chip--ok', supported)
+				statusChip?.classList.toggle('status-chip--error', !supported)
+
+				if (supported) {
+					if (statusChip) statusChip.textContent = 'Active'
+					if (statusText) statusText.textContent = `NoMount v${rawVer}`
+				} else {
+					if (statusChip) statusChip.textContent = 'Inactive'
+					if (statusText) {
+						statusText.textContent = rawVer ? `NoMount v${rawVer} (requires v22+)` : 'NoMount unavailable'
+					}
+				}
+				renderActiveRules()
+
+				// lazily resolve app labels ONLY if any rule targets a single user-app UID
+				const hasSingleUserUid = [...whiteoutRules, ...redirectRules].some(
+					(r) => typeof r.uid === 'number' && r.uid === r.uid_end && r.uid >= 10000,
+				)
+				if (hasSingleUserUid && !installedAppsCache) {
+					loadInstalledApps()
+						.then(() => renderActiveRules())
+						.catch(() => {})
+				}
+
+				if (feedback) showPrompt('Refreshed')
+				feedback = pendingRefreshFeedback
+			} while (pendingRefresh)
+		} finally {
+			activeRefreshPromise = null
+			refreshBtn?.classList.remove('spinning')
 		}
+	})()
 
-		// Update Status Card
-		const statusBox = document.getElementById('status-box')
-		const statusChip = document.getElementById('status-chip')
-		const statusText = document.getElementById('status-text')
-
-		statusBox?.classList.toggle('is-error', !supported)
-		statusChip?.classList.toggle('status-chip--ok', supported)
-		statusChip?.classList.toggle('status-chip--error', !supported)
-
-		if (supported) {
-			if (statusChip) statusChip.textContent = 'Active'
-			if (statusText) statusText.textContent = `NoMount v${rawVer}`
-		} else {
-			if (statusChip) statusChip.textContent = 'Inactive'
-			if (statusText) {
-				statusText.textContent = rawVer ? `NoMount v${rawVer} (requires v22+)` : 'NoMount unavailable'
-			}
-		}
-		renderActiveRules()
-
-		// lazily resolve app labels ONLY if any rule targets a single user-app UID
-		const hasSingleUserUid = [...whiteoutRules, ...redirectRules].some(
-			(r) => typeof r.uid === 'number' && r.uid === r.uid_end && r.uid >= 10000,
-		)
-		if (hasSingleUserUid && !installedAppsCache) {
-			loadInstalledApps()
-				.then(() => renderActiveRules())
-				.catch(() => {})
-		}
-
-		if (showFeedback) showPrompt('Refreshed')
-	} finally {
-		isRefreshingStatus = false
-		refreshBtn?.classList.remove('spinning')
-	}
+	return activeRefreshPromise
 }
 
 // Toggles, Scopes, App Picker, Custom Whiteouts, Apply & Reset
