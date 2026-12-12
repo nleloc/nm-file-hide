@@ -695,6 +695,8 @@ async function loadConfigIntoUI() {
 		configState = parseConfigOutput(result.stdout)
 	}
 
+	const scopeSwitchIds = new Set(SCOPE_GROUPS.map((g) => g.switchId))
+
 	for (const group of SCOPE_GROUPS) {
 		const field = document.getElementById(group.fieldId)
 		if (field) {
@@ -711,14 +713,17 @@ async function loadConfigIntoUI() {
 		if (!input) continue
 		const key = `config_${id}`
 		const val = configState[key] ?? DEFAULT_CONFIG[key] ?? '0'
-		input.checked = parseInt(val, 10) === 1
+		if (scopeSwitchIds.has(id)) {
+			input.checked = val !== '0'
+		} else {
+			input.checked = parseInt(val, 10) === 1
+		}
 	}
 
 	for (const group of SCOPE_GROUPS) {
-		const blacklistMode = parseInt(configState[`config_${group.switchId}`] ?? '1', 10) !== 0
-		updateScopeGroupUI(group, blacklistMode)
+		const val = configState[`config_${group.switchId}`] ?? '1'
+		updateScopeGroupUI(group, val !== '0')
 	}
-
 }
 
 function setupToggleListeners() {
@@ -879,7 +884,9 @@ function setupAppPicker() {
 			dialog.showModal()
 
 			const apps = await loadInstalledApps()
-			renderApps(apps)
+			if (dialog.open && activeGroup === group) {
+				renderApps(apps)
+			}
 		})
 	}
 
@@ -908,7 +915,13 @@ function setupAppPicker() {
 		if (res.errno === 0) {
 			const sw = document.getElementById(activeGroup.switchId)
 			updateScopeGroupUI(activeGroup, sw ? sw.checked : true)
-			showPrompt(check.normalized ? `Saved ${selectedPkgs.size} app(s)` : 'Cleared targets')
+			if (!check.normalized) {
+				showPrompt('Cleared targets')
+			} else if (preservedTokens.length > 0) {
+				showPrompt(`Saved ${combined.length} target(s)`)
+			} else {
+				showPrompt(`Saved ${selectedPkgs.size} app(s)`)
+			}
 		}
 	})
 }
