@@ -213,16 +213,22 @@ function enqueueConfigWrite(task) {
 }
 
 function updateConfig(key, value) {
-	const valStr = String(value)
+	const valStr = String(value).replace(/[\r\n]/g, '')
 	configState[key] = valStr
 	return enqueueConfigWrite(async () => {
-		const safeVal = valStr.replace(/[&|\\]/g, '\\$&')
+		const safeSedVal = valStr.replace(/[&|\\]/g, '\\$&')
+		const sedExpr = shellQuote(`s|^${key}=.*|${key}=${safeSedVal}|`)
 		const cmd = [
 			`mkdir -p ${PERSISTENT_DIR}`,
 			`if grep -q "^${key}=" ${PERSISTENT_DIR}/config.sh 2>/dev/null; then`,
-			`  sed "s|^${key}=.*|${key}=${safeVal}|" ${PERSISTENT_DIR}/config.sh > ${PERSISTENT_DIR}/config.sh.tmp && mv -f ${PERSISTENT_DIR}/config.sh.tmp ${PERSISTENT_DIR}/config.sh`,
+			`  if sed ${sedExpr} ${PERSISTENT_DIR}/config.sh > ${PERSISTENT_DIR}/config.sh.tmp; then`,
+			`    mv -f ${PERSISTENT_DIR}/config.sh.tmp ${PERSISTENT_DIR}/config.sh`,
+			`  else`,
+			`    rm -f ${PERSISTENT_DIR}/config.sh.tmp; exit 1`,
+			`  fi`,
 			`else`,
-			`  printf '%s=%s\\n' '${key}' ${shellQuote(valStr)} >> ${PERSISTENT_DIR}/config.sh`,
+			`  [ -s ${PERSISTENT_DIR}/config.sh ] && [ -n "$(tail -c 1 ${PERSISTENT_DIR}/config.sh 2>/dev/null)" ] && printf '\\n' >> ${PERSISTENT_DIR}/config.sh`,
+			`  printf '%s=%s\\n' ${shellQuote(key)} ${shellQuote(valStr)} >> ${PERSISTENT_DIR}/config.sh`,
 			`fi`,
 		].join('\n')
 		const res = await exec(cmd)
@@ -232,16 +238,22 @@ function updateConfig(key, value) {
 }
 
 function updateQuotedConfig(key, value) {
-	const cleaned = String(value).replace(/'/g, '')
+	const cleaned = String(value).replace(/['\r\n]/g, '')
 	configState[key] = cleaned
 	return enqueueConfigWrite(async () => {
-		const safeVal = cleaned.replace(/[&|\\]/g, '\\$&')
+		const safeSedVal = cleaned.replace(/[&|\\]/g, '\\$&')
+		const sedExpr = shellQuote(`s|^${key}=.*|${key}='${safeSedVal}'|`)
 		const cmd = [
 			`mkdir -p ${PERSISTENT_DIR}`,
 			`if grep -q "^${key}=" ${PERSISTENT_DIR}/config.sh 2>/dev/null; then`,
-			`  sed "s|^${key}=.*|${key}='${safeVal}'|" ${PERSISTENT_DIR}/config.sh > ${PERSISTENT_DIR}/config.sh.tmp && mv -f ${PERSISTENT_DIR}/config.sh.tmp ${PERSISTENT_DIR}/config.sh`,
+			`  if sed ${sedExpr} ${PERSISTENT_DIR}/config.sh > ${PERSISTENT_DIR}/config.sh.tmp; then`,
+			`    mv -f ${PERSISTENT_DIR}/config.sh.tmp ${PERSISTENT_DIR}/config.sh`,
+			`  else`,
+			`    rm -f ${PERSISTENT_DIR}/config.sh.tmp; exit 1`,
+			`  fi`,
 			`else`,
-			`  printf "%s='%s'\\n" '${key}' ${shellQuote(cleaned)} >> ${PERSISTENT_DIR}/config.sh`,
+			`  [ -s ${PERSISTENT_DIR}/config.sh ] && [ -n "$(tail -c 1 ${PERSISTENT_DIR}/config.sh 2>/dev/null)" ] && printf '\\n' >> ${PERSISTENT_DIR}/config.sh`,
+			`  printf "%s='%s'\\n" ${shellQuote(key)} ${shellQuote(cleaned)} >> ${PERSISTENT_DIR}/config.sh`,
 			`fi`,
 		].join('\n')
 		const res = await exec(cmd)
@@ -252,7 +264,7 @@ function updateQuotedConfig(key, value) {
 
 function parseConfigOutput(stdout) {
 	const out = { ...DEFAULT_CONFIG }
-	for (const line of stdout.split('\n')) {
+	for (const line of stdout.split(/\r?\n/)) {
 		const trimmed = line.trim()
 		if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) continue
 		const eqIdx = trimmed.indexOf('=')
@@ -260,7 +272,7 @@ function parseConfigOutput(stdout) {
 		const val = trimmed
 			.slice(eqIdx + 1)
 			.trim()
-			.replace(/^['"](.*)['"]$/, '$1')
+			.replace(/^'(.*)'$|^"(.*)"$/, '$1$2')
 		if (key) out[key] = val
 	}
 	return out
@@ -747,13 +759,13 @@ async function loadCustomWhiteouts() {
 async function saveCustomWhiteouts(notify = false) {
 	const field = document.getElementById('custom_whiteout_text_field')
 	if (!field) return true
-	const normalized = (field.value || '').replace(/^([ \t]*)\/sdcard(?=\/|\s|$)/gm, '$1/storage/emulated/0')
+	const normalized = (field.value || '').replace(/\r\n?/g, '\n').replace(/^([ \t]*)\/sdcard(?=\/|\s|$)/gm, '$1/storage/emulated/0')
 	field.value = normalized
 
 	const writeCmd =
 		normalized.trim() === ''
 			? `mkdir -p ${PERSISTENT_DIR} && : > ${PERSISTENT_DIR}/custom_whiteout.txt`
-			: `mkdir -p ${PERSISTENT_DIR} && cat <<'NMFH_RULES_EOF' > ${PERSISTENT_DIR}/custom_whiteout.txt\n${normalized}\nNMFH_RULES_EOF`
+			: `mkdir -p ${PERSISTENT_DIR} && printf '%s\\n' ${shellQuote(normalized)} > ${PERSISTENT_DIR}/custom_whiteout.txt.tmp && mv -f ${PERSISTENT_DIR}/custom_whiteout.txt.tmp ${PERSISTENT_DIR}/custom_whiteout.txt`
 
 	const res = await exec(writeCmd)
 	if (res.errno !== 0) {
@@ -833,11 +845,12 @@ function setupAppPicker() {
 				.filter(Boolean)
 
 			selectedPkgs = new Set()
-			preservedTokens = []
+			const preservedSet = new Set()
 			for (const tok of existing) {
 				if (PKG_NAME_RE.test(tok)) selectedPkgs.add(tok)
-				else preservedTokens.push(tok)
+				else preservedSet.add(tok)
 			}
+			preservedTokens = Array.from(preservedSet)
 
 			searchEl.value = ''
 			listEl.innerHTML = '<div class="empty-state"><span>Loading apps...</span></div>'
@@ -860,16 +873,20 @@ function setupAppPicker() {
 	confirmBtn?.addEventListener('click', async () => {
 		if (!activeGroup) return
 		const combined = [...preservedTokens, ...Array.from(selectedPkgs).sort()]
-		const normalized = combined.join(',')
+		const check = validateTargetSpecList(combined.join(','))
+		if (!check.valid) {
+			showPrompt(`Invalid target: ${check.invalidToken}`, false)
+			return
+		}
 		const field = document.getElementById(activeGroup.fieldId)
-		if (field) field.value = combined.join('\n')
+		if (field) field.value = check.display
 		dialog.close()
 
-		const res = await updateQuotedConfig(activeGroup.uidConfigKey, normalized)
+		const res = await updateQuotedConfig(activeGroup.uidConfigKey, check.normalized)
 		if (res.errno === 0) {
 			const sw = document.getElementById(activeGroup.switchId)
 			updateScopeGroupUI(activeGroup, sw ? sw.checked : true)
-			showPrompt(normalized ? `Saved ${selectedPkgs.size} app(s)` : 'Cleared targets')
+			showPrompt(check.normalized ? `Saved ${selectedPkgs.size} app(s)` : 'Cleared targets')
 		}
 	})
 }
@@ -1063,7 +1080,7 @@ async function loadLogs(showFeedback = false) {
 		const res = await exec('logcat -d -v time -t 200 -s nmfh:I 2>/dev/null | grep -v "^--------- beginning"')
 
 		if (res.errno === 0 && res.stdout.trim()) {
-			rawLogLines = res.stdout.trim().split('\n').filter(Boolean)
+			rawLogLines = res.stdout.trim().split(/\r?\n/).filter(Boolean)
 		} else {
 			rawLogLines = []
 		}
@@ -1126,9 +1143,10 @@ function setupLogsHandlers() {
 			return
 		}
 		const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-		const outPath = `/storage/emulated/0/Download/nmfh_logs_${stamp}.txt`
+		const outDir = '/storage/emulated/0/Download'
+		const outPath = `${outDir}/nmfh_logs_${stamp}.txt`
 		const content = rawLogLines.join('\n')
-		const res = await exec(`cat <<'NMFH_LOG_EOF' > ${shellQuote(outPath)}\n${content}\nNMFH_LOG_EOF`)
+		const res = await exec(`mkdir -p ${outDir} && printf '%s\\n' ${shellQuote(content)} > ${shellQuote(outPath)}`)
 		if (res.errno === 0) {
 			showPrompt(`Saved to Download/nmfh_logs_${stamp}.txt`)
 		} else {
