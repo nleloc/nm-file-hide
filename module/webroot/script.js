@@ -203,8 +203,8 @@ async function getNmBin() {
 		`if [ -x ${NM_BIN} ]; then echo ${NM_BIN}; elif [ -x ${NM_BIN_UPDATE} ]; then echo ${NM_BIN_UPDATE}; fi`,
 	)
 	const found = res.errno === 0 ? res.stdout.trim() : ''
-	resolvedNmBin = found || NM_BIN
-	return resolvedNmBin
+	if (found) resolvedNmBin = found
+	return found || NM_BIN
 }
 
 function enqueueConfigWrite(task) {
@@ -293,59 +293,64 @@ async function loadInstalledApps() {
 	if (appsLoadingPromise) return appsLoadingPromise
 
 	appsLoadingPromise = (async () => {
-		const apps = []
 		try {
-			const pkgs = await listPackages('user')
-			if (Array.isArray(pkgs) && pkgs.length > 0) {
-				try {
-					const infos = await getPackagesInfo(pkgs)
-					const list = Array.isArray(infos) ? infos : [infos]
-					for (const info of list) {
-						if (!info || !info.packageName) continue
-						const uid = Number(info.uid)
-						if (!Number.isNaN(uid)) {
+			const apps = []
+			try {
+				const pkgs = await listPackages('user')
+				if (Array.isArray(pkgs) && pkgs.length > 0) {
+					try {
+						const infos = await getPackagesInfo(pkgs)
+						const list = Array.isArray(infos) ? infos : [infos]
+						for (const info of list) {
+							if (!info || !info.packageName) continue
+							const uid = Number(info.uid)
+							if (!Number.isNaN(uid)) {
+								apps.push({
+									uid,
+									packageName: info.packageName,
+									appLabel: info.appLabel || info.packageName,
+								})
+							}
+						}
+					} catch {
+						// fallback below
+					}
+				}
+			} catch {
+				// fallback below
+			}
+
+			if (apps.length === 0) {
+				const res = await exec('cmd package list packages -3 -U 2>/dev/null || pm list packages -3 -U 2>/dev/null')
+				if (res.errno === 0 && res.stdout) {
+					for (const line of res.stdout.split(/\r?\n/)) {
+						const match = line.match(/^package:(\S+)\s+uid:(\d+)/)
+						if (match) {
 							apps.push({
-								uid,
-								packageName: info.packageName,
-								appLabel: info.appLabel || info.packageName,
+								packageName: match[1],
+								appLabel: match[1],
+								uid: Number(match[2]),
 							})
 						}
 					}
-				} catch {
-					// fallback below
 				}
 			}
-		} catch {
-			// fallback below
-		}
 
-		if (apps.length === 0) {
-			const res = await exec('cmd package list packages -3 -U 2>/dev/null || pm list packages -3 -U 2>/dev/null')
-			if (res.errno === 0 && res.stdout) {
-				for (const line of res.stdout.split('\n')) {
-					const match = line.match(/^package:(\S+)\s+uid:(\d+)/)
-					if (match) {
-						apps.push({
-							packageName: match[1],
-							appLabel: match[1],
-							uid: Number(match[2]),
-						})
-					}
+			apps.sort((a, b) => a.appLabel.localeCompare(b.appLabel))
+			uidLabelMap = new Map()
+			for (const app of apps) {
+				if (!uidLabelMap.has(app.uid)) {
+					uidLabelMap.set(app.uid, app.appLabel)
 				}
 			}
-		}
 
-		apps.sort((a, b) => a.appLabel.localeCompare(b.appLabel))
-		uidLabelMap = new Map()
-		for (const app of apps) {
-			if (!uidLabelMap.has(app.uid)) {
-				uidLabelMap.set(app.uid, app.appLabel)
+			if (apps.length > 0) {
+				installedAppsCache = apps
 			}
+			return apps
+		} finally {
+			appsLoadingPromise = null
 		}
-
-		installedAppsCache = apps
-		appsLoadingPromise = null
-		return apps
 	})()
 
 	return appsLoadingPromise
