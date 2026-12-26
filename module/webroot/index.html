@@ -126,6 +126,17 @@
 								</div>
 							</div>
 
+							<div class="list-item is-clickable ripple-host" data-switch="hide_suspicious_mounts">
+								<div class="list-item-body">
+									<span class="list-item-title">Hide suspicious mounts</span>
+									<span class="list-item-sub">Unmount root-marked bind mounts (/adb/, magisk, ksu, apatch, zygisk, riru) and recreate them as NoMount rules</span>
+								</div>
+								<label class="m3-switch" aria-label="Hide suspicious mounts">
+									<input type="checkbox" id="hide_suspicious_mounts" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
+
 							<div class="list-item is-clickable ripple-host" data-switch="hide_custom_recovery">
 								<div class="list-item-body">
 									<span class="list-item-title">Hide custom recovery</span>
@@ -431,7 +442,23 @@
 			<div class="dialog-inner">
 				<div class="dialog-headline">Remove NMFH rules</div>
 				<div class="dialog-content">
-					This does not affect other modules' rules, you can re-apply NMFH rules any time with Action button.
+					<p class="dialog-desc">Choose which NMFH rules to remove. Other modules' rules won't be affected.</p>
+					<div class="reset-options-list">
+						<label class="app-picker-item">
+							<input type="checkbox" id="remove-opt-rules" checked />
+							<div class="app-picker-info">
+								<span class="app-picker-name">Hiding rules</span>
+								<span class="reset-option-sub">Remove applied whiteout and redirect rules (re-apply anytime)</span>
+							</div>
+						</label>
+						<label class="app-picker-item">
+							<input type="checkbox" id="remove-opt-converted" />
+							<div class="app-picker-info">
+								<span class="app-picker-name">Converted mounts</span>
+								<span class="reset-option-sub">Remove converted mount rules and restore original bind mounts</span>
+							</div>
+						</label>
+					</div>
 				</div>
 				<div class="dialog-actions">
 					<button type="button" class="m3-btn m3-btn--text ripple-host" id="remove-rules-cancel-btn">Cancel</button>
