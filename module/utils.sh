@@ -659,7 +659,7 @@ nmfh_convert_suspicious_mounts() {
 		return s
 	}
 	function should_skip(mp, fs) {
-		if (mp == "/" || mp ~ /^\/(proc|sys|dev|linkerconfig)(\/|$)/ || mp == "/metadata") return 1
+		if (mp == "/" || mp ~ /^\/(proc|sys|dev|linkerconfig|debug_ramdisk|apex|metadata)(\/|$)/ || mp ~ /^\/data\/adb(\/|$)/) return 1
 		if (fs ~ /^(proc|sysfs|selinuxfs|devpts|devtmpfs|tmpfs|cgroup|cgroup2|binder|functionfs|tracefs|configfs|fusectl|bpf|pstore|securityfs|rpc_pipefs|debugfs|none)$/) return 1
 		return 0
 	}
@@ -719,7 +719,13 @@ nmfh_convert_suspicious_mounts() {
 			base = dev_base[dev]
 			backing = (base == "/") ? root : (base root)
 			gsub(/\/\/+/, "/", backing)
+			if (length(backing) > 1) sub(/\/$/, "", backing)
+			if (length(mp) > 1) sub(/\/$/, "", mp)
 			if (backing == mp) {
+				if (root == "/") {
+					printf "LOG\tSKIP suspicious mount (device root): %s [%s]\n", mp, reason
+					continue
+				}
 				printf "CAND\t%s\t__SELF__\t%s\n", mp, reason
 			} else {
 				printf "CAND\t%s\t%s\t%s\n", mp, backing, reason
@@ -741,6 +747,11 @@ nmfh_convert_suspicious_mounts() {
 		_backing=$_b
 		_reason=$_c
 		[ -n "$_mp" ] || continue
+
+		if [ "$_backing" != "__SELF__" ] && [ "$(nmfh_norm_vpath "$_backing")" = "$(nmfh_norm_vpath "$_mp")" ]; then
+			nmfh_log "SKIP suspicious mount (self-loop): ${_mp} -> ${_backing} [${_reason}]"
+			continue
+		fi
 
 		if [ "$_backing" != "__SELF__" ] && [ ! -e "$_backing" ]; then
 			nmfh_log "SKIP suspicious mount (no backing path): ${_mp} root=${_backing} [${_reason}]"
@@ -882,6 +893,23 @@ nmfh_reapply_converted_mounts() {
 
 	while IFS="${tab}" read -r mp backing || [ -n "${mp}" ]; do
 		[ -n "${mp}" ] && [ -n "${backing}" ] || continue
+
+		mp_norm=$(nmfh_norm_vpath "${mp}")
+		backing_norm=$(nmfh_norm_vpath "${backing}")
+		case "${mp_norm}" in
+			/ | /proc | /proc/* | /sys | /sys/* | /dev | /dev/* | /linkerconfig | /linkerconfig/* | /debug_ramdisk | /debug_ramdisk/* | /apex | /apex/* | /metadata | /metadata/* | /data/adb | /data/adb/*)
+				"${NM_BIN}" rule del "${mp_norm}" 2> /dev/null || true
+				[ "${mp}" != "${mp_norm}" ] && "${NM_BIN}" rule del "${mp}" 2> /dev/null || true
+				nmfh_log "SKIP converted mount (protected path): ${mp} -> ${backing}"
+				continue
+				;;
+		esac
+		if [ "${backing_norm}" = "${mp_norm}" ]; then
+			"${NM_BIN}" rule del "${mp_norm}" 2> /dev/null || true
+			[ "${mp}" != "${mp_norm}" ] && "${NM_BIN}" rule del "${mp}" 2> /dev/null || true
+			nmfh_log "SKIP converted mount (self-loop): ${mp} -> ${backing}"
+			continue
+		fi
 
 		if [ ! -e "${backing}" ]; then
 			nmfh_log "SKIP converted mount (backing missing): ${mp} -> ${backing}"
