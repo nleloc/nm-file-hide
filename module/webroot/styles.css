@@ -864,12 +864,12 @@ body {
 	transform: scale(1);
 }
 
-/* Bottom Apply & Reset Footer on Tab 2 */
+/* Bottom Apply & Reset Footer */
 .action-footer {
 	display: flex;
 	flex-shrink: 0;
 	gap: 10px;
-	width: calc(100% - 32px);
+	width: 85%;
 	margin: 6px 0 18px;
 }
 
