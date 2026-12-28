@@ -16,6 +16,8 @@ NM_BIN=/data/adb/modules/nomount/bin/nm
 NM_BIN_UPDATE=/data/adb/modules_update/nomount/bin/nm
 PERSISTENT_DIR=/data/adb/nmfh
 APPLIED_RULES_FILE="${PERSISTENT_DIR}/.applied_rules"
+CONVERTED_MOUNTS_FILE="${PERSISTENT_DIR}/.converted_mounts"
+BOOT_ID_FILE="${PERSISTENT_DIR}/.boot_id"
 LOCK_DIR="${PERSISTENT_DIR}/.lock"
 USER_APP_UID_RANGE="10000-19999"
 
@@ -42,7 +44,18 @@ nmfh_ensure_config() {
 	mkdir -p "${PERSISTENT_DIR}/fake_files"
 	if [ ! -f "${PERSISTENT_DIR}/config.sh" ] && [ -f "${MODDIR}/config.sh" ]; then
 		cp "${MODDIR}/config.sh" "${PERSISTENT_DIR}/config.sh"
+		return 0
 	fi
+	# merge missing keys from module config (keeps user values)
+	[ -f "${PERSISTENT_DIR}/config.sh" ] || return 0
+	[ -f "${MODDIR}/config.sh" ] || return 0
+	while IFS='=' read -r _k _v || [ -n "$_k" ]; do
+		_k=$(printf '%s' "$_k" | sed 's/^[[:space:]]*//')
+		case "$_k" in ''|'#'*) continue ;; esac
+		grep -q "^${_k}=" "${PERSISTENT_DIR}/config.sh" 2>/dev/null && continue
+		[ -s "${PERSISTENT_DIR}/config.sh" ] && [ -n "$(tail -c 1 "${PERSISTENT_DIR}/config.sh" 2>/dev/null)" ] && printf '\n' >> "${PERSISTENT_DIR}/config.sh"
+		printf '%s=%s\n' "$_k" "$_v" >> "${PERSISTENT_DIR}/config.sh"
+	done < "${MODDIR}/config.sh"
 }
 
 nmfh_log() {
@@ -556,6 +569,421 @@ nmfh_find_custom_rom() {
 	find "$@" 2> /dev/null
 }
 
+nmfh_escape_mountinfo() {
+	case "$1" in
+		*\\* | *' '* | *'	'*)
+			printf '%s\n' "$1" | sed -e 's/\\/\\134/g' -e 's/ /\\040/g' -e 's/	/\\011/g'
+			;;
+		*)
+			printf '%s' "$1"
+			;;
+	esac
+}
+
+nmfh_mountinfo_has_mp() {
+	_minfo_file=$1
+	_mp_esc=$2
+	[ -r "${_minfo_file}" ] || return 1
+	grep -F " ${_mp_esc} " "${_minfo_file}" > /dev/null 2>&1 || return 1
+	_NMFH_MP="${_mp_esc}" awk '$5 == ENVIRON["_NMFH_MP"] { found = 1; exit } END { exit !found }' "${_minfo_file}" 2> /dev/null
+}
+
+nmfh_resolve_nsenter() {
+	if command -v nsenter > /dev/null 2>&1; then
+		printf 'nsenter'
+		return 0
+	fi
+	for _bb in "$(command -v busybox 2> /dev/null || true)" /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
+		[ -n "${_bb}" ] && [ -x "${_bb}" ] || continue
+		if "${_bb}" --list 2> /dev/null | grep -qx 'nsenter'; then
+			printf '%s nsenter' "${_bb}"
+			return 0
+		fi
+	done
+	return 1
+}
+
+nmfh_umount_mountpoint_all_ns() {
+	_mp=$1
+	_seen_ns=" "
+	_any_ok=0
+	_mp_esc=$(nmfh_escape_mountinfo "${_mp}")
+	_nsenter_cmd=$(nmfh_resolve_nsenter || true)
+
+	if [ -z "${_nsenter_cmd}" ]; then
+		if umount "${_mp}" 2> /dev/null || umount -l "${_mp}" 2> /dev/null; then
+			return 0
+		fi
+		return 1
+	fi
+
+	for _f in /proc/1/mountinfo /proc/[0-9]*/mountinfo; do
+		nmfh_mountinfo_has_mp "$_f" "${_mp_esc}" || continue
+
+		_pid=${_f#/proc/}
+		_pid=${_pid%/mountinfo}
+		[ -n "$_pid" ] || continue
+
+		_ns=$(readlink "/proc/${_pid}/ns/mnt" 2> /dev/null || true)
+		if [ -n "$_ns" ]; then
+			case "$_seen_ns" in *" $_ns "*) continue ;; esac
+			_seen_ns="${_seen_ns}${_ns} "
+		fi
+
+		if ${_nsenter_cmd} -t "$_pid" -m -- umount "$_mp" 2> /dev/null \
+			|| ${_nsenter_cmd} -t "$_pid" -m -- umount -l "$_mp" 2> /dev/null; then
+			_any_ok=1
+		fi
+	done
+	[ "$_any_ok" -eq 1 ]
+}
+
+nmfh_convert_suspicious_mounts() {
+	_minfo="/proc/self/mountinfo"
+	[ -r /proc/1/mountinfo ] && _minfo="/proc/1/mountinfo"
+	[ -r "$_minfo" ] || { nmfh_log "WARN: mountinfo not readable, skipping suspicious mount conversion"; return 0; }
+
+	nmfh_reapply_converted_mounts
+
+	_tmp="${PERSISTENT_DIR}/.suspicious_mounts.$$"
+	_rules_cache=""
+	_rules_loaded=0
+
+	# index device roots, detect suspicious mounts, and emit candidates.
+	awk '
+	function unescape(s) {
+		gsub(/\\040/, " ", s)
+		gsub(/\\011/, "\t", s)
+		gsub(/\\012/, "\n", s)
+		gsub(/\\134/, "\\", s)
+		return s
+	}
+	function should_skip(mp, fs) {
+		if (mp == "/" || mp ~ /^\/(proc|sys|dev|linkerconfig)(\/|$)/ || mp == "/metadata") return 1
+		if (fs ~ /^(proc|sysfs|selinuxfs|devpts|devtmpfs|tmpfs|cgroup|cgroup2|binder|functionfs|tracefs|configfs|fusectl|bpf|pstore|securityfs|rpc_pipefs|debugfs|none)$/) return 1
+		return 0
+	}
+	function detect_reason(mp, src, root, opts, sopts, fs,    exist, fsl) {
+		exist = tolower(mp "\n" src "\n" root "\n" opts "\n" sopts)
+		if (exist ~ /(\/adb\/|\/adb$)/) return "adb-path"
+		if (exist ~ /magisk/) return "magisk"
+		if (exist ~ /(^|[^a-z0-9])(kernelsu|ksud|ksu)([^a-z0-9]|$)/) return "ksu"
+		if (exist ~ /(^|[^a-z0-9])(apatch|apd)([^a-z0-9]|$)/) return "apatch"
+		if (exist ~ /zygisk/) return "zygisk"
+		if (exist ~ /riru/) return "riru"
+		fsl = tolower(fs)
+		if (fsl ~ /(magisk|kernelsu|apatch|zygisk)/) return "fs:" fsl
+		return ""
+	} {
+		sep = 0
+		for (i = 1; i <= NF; i++) {
+			if ($i == "-") { sep = i; break }
+		}
+		if (sep < 6) next
+		dev = $3
+		root = unescape($4)
+		mp = unescape($5)
+		opts = unescape($6)
+		fs = unescape($(sep + 1))
+		src = unescape($(sep + 2))
+		sopts = unescape($(sep + 3))
+
+		if (root == "/" && !(dev in dev_base)) dev_base[dev] = mp
+		if (should_skip(mp, fs)) next
+		reason = detect_reason(mp, src, root, opts, sopts, fs)
+		if (reason == "") next
+
+		if (fs == "overlay") {
+			printf "LOG\tSKIP suspicious mount (overlay): %s [%s]\n", mp, reason
+			next
+		}
+		if (mp in seen_mp) next
+		seen_mp[mp] = 1
+
+		n_cand++
+		cand_mp[n_cand] = mp
+		cand_dev[n_cand] = dev
+		cand_root[n_cand] = root
+		cand_src[n_cand] = src
+		cand_reason[n_cand] = reason
+	} END {
+		for (k = 1; k <= n_cand; k++) {
+			mp = cand_mp[k]
+			dev = cand_dev[k]
+			root = cand_root[k]
+			reason = cand_reason[k]
+			if (!(dev in dev_base)) {
+				printf "LOG\tSKIP suspicious mount (no backing path): %s src=%s root=%s [%s]\n", mp, cand_src[k], root, reason
+				continue
+			}
+			base = dev_base[dev]
+			backing = (base == "/") ? root : (base root)
+			gsub(/\/\/+/, "/", backing)
+			if (backing == mp) {
+				printf "CAND\t%s\t__SELF__\t%s\n", mp, reason
+			} else {
+				printf "CAND\t%s\t%s\t%s\n", mp, backing, reason
+			}
+		}
+	}
+	' "$_minfo" > "$_tmp" 2>/dev/null
+
+	while IFS=$(printf '\t') read -r _kind _a _b _c || [ -n "$_kind" ]; do
+		case "$_kind" in
+			LOG)
+				nmfh_log "$_a"
+				continue
+				;;
+			CAND) ;;
+			*) continue ;;
+		esac
+		_mp=$_a
+		_backing=$_b
+		_reason=$_c
+		[ -n "$_mp" ] || continue
+
+		if [ "$_backing" != "__SELF__" ] && [ ! -e "$_backing" ]; then
+			nmfh_log "SKIP suspicious mount (no backing path): ${_mp} root=${_backing} [${_reason}]"
+			continue
+		fi
+
+		nmfh_log "suspicious mount: ${_mp} -> ${_backing} [${_reason}]"
+
+		if [ "$_backing" = "__SELF__" ]; then
+			if nmfh_umount_mountpoint_all_ns "$_mp"; then
+				nmfh_log "ok (unmounted suspicious self-bind): ${_mp} [${_reason}]"
+			else
+				nmfh_log "FAILED unmount suspicious self-bind: ${_mp} [${_reason}]"
+			fi
+			continue
+		fi
+
+		if ! nmfh_umount_mountpoint_all_ns "$_mp"; then
+			nmfh_log "FAILED umount suspicious mount: ${_mp} [${_reason}]"
+			continue
+		fi
+
+		err=$("${NM_BIN}" rule add "$_mp" "$_backing" 2>&1)
+		_rc=$?
+		if [ $_rc -eq 0 ]; then
+			nmfh_record_converted_mount "$_mp" "$_backing"
+			nmfh_log "ok (converted mount): ${_mp} -> ${_backing} [${_reason}]"
+		else
+			if [ "$_rules_loaded" -eq 0 ]; then
+				_rules_cache=$("${NM_BIN}" rule list 2>/dev/null || true)
+				_rules_loaded=1
+			fi
+			if printf '%s\n' "$_rules_cache" | grep -Fxq -- "$_mp -> $_backing"; then
+				nmfh_record_converted_mount "$_mp" "$_backing"
+				nmfh_log "ok (converted mount, rule existed): ${_mp} -> ${_backing} [${_reason}]"
+			else
+				nmfh_log "FAILED add rule after umount: ${_mp} -> ${_backing} [${_reason}]${err:+ (${err})}"
+			fi
+		fi
+	done < "$_tmp"
+
+	rm -f "$_tmp"
+	return 0
+}
+
+nmfh_get_boot_id() {
+	boot_id=""
+	[ -r /proc/sys/kernel/random/boot_id ] && boot_id=$(tr -d '\r\n' < /proc/sys/kernel/random/boot_id 2> /dev/null)
+	[ -n "${boot_id}" ] && { printf '%s' "${boot_id}"; return 0; }
+
+	boot_id=$(grep '^btime ' /proc/stat 2> /dev/null | cut -d' ' -f2 | tr -d '\r\n')
+	[ -n "${boot_id}" ] && printf 'fallback-%s' "${boot_id}"
+}
+
+nmfh_norm_vpath() {
+	path=$1
+	while [ "${path}" != "/" ] && [ "${path%/}" != "${path}" ]; do
+		path=${path%/}
+	done
+	printf '%s' "${path}"
+}
+
+# reset .converted_mounts after reboot (runs once per shell)
+nmfh_sync_converted_mounts_boot() {
+	[ "${NMFH_BOOT_SYNCED:-0}" = "1" ] && return 0
+	NMFH_BOOT_SYNCED=1
+
+	cur_boot=$(nmfh_get_boot_id)
+	saved_boot=$(cat "${BOOT_ID_FILE}" 2> /dev/null | tr -d '\r\n')
+
+	if [ -n "${cur_boot}" ]; then
+		if [ "${saved_boot}" != "${cur_boot}" ]; then
+			mkdir -p "${PERSISTENT_DIR}" 2> /dev/null
+			printf '%s\n' "${cur_boot}" > "${BOOT_ID_FILE}" 2> /dev/null
+			: > "${CONVERTED_MOUNTS_FILE}" 2> /dev/null
+		fi
+	elif [ "${NMFH_MANUAL_RUN}" != "1" ]; then
+		: > "${CONVERTED_MOUNTS_FILE}" 2> /dev/null
+	fi
+	return 0
+}
+
+# track converted mounts separately so manual re-apply doesn't drop them
+# format: <vpath><TAB><rpath>
+nmfh_record_converted_mount() {
+	vpath=$(nmfh_norm_vpath "$1")
+	rpath=$2
+	[ -n "${vpath}" ] && [ -n "${rpath}" ] || return 1
+
+	mkdir -p "${PERSISTENT_DIR}" 2> /dev/null
+	nmfh_sync_converted_mounts_boot
+	nmfh_unrecord_converted_mount "${vpath}"
+	printf '%s\t%s\n' "${vpath}" "${rpath}" >> "${CONVERTED_MOUNTS_FILE}" 2> /dev/null
+}
+
+nmfh_unrecord_converted_mount() {
+	[ -s "${CONVERTED_MOUNTS_FILE}" ] || return 0
+	u_vpath=$(nmfh_norm_vpath "$1")
+	[ -n "${u_vpath}" ] || return 1
+
+	tmp_file="${CONVERTED_MOUNTS_FILE}.tmp.$$"
+	NMFH_TV="${u_vpath}" awk -F '\t' 'NF >= 2 && $1 != ENVIRON["NMFH_TV"]' "${CONVERTED_MOUNTS_FILE}" > "${tmp_file}" 2> /dev/null \
+		&& mv -f "${tmp_file}" "${CONVERTED_MOUNTS_FILE}" || rm -f "${tmp_file}"
+}
+
+nmfh_is_mounted_in_pid1() {
+	minfo="/proc/self/mountinfo"
+	[ -r /proc/1/mountinfo ] && minfo="/proc/1/mountinfo"
+	mp_esc=$(nmfh_escape_mountinfo "$1")
+	nmfh_mountinfo_has_mp "${minfo}" "${mp_esc}"
+}
+
+nmfh_mount_bind_global() {
+	src=$1
+	dst=$2
+	[ -e "${src}" ] && [ -e "${dst}" ] || return 1
+
+	nsenter_cmd=$(nmfh_resolve_nsenter || true)
+	if [ -n "${nsenter_cmd}" ]; then
+		${nsenter_cmd} -t 1 -m -- mount -o bind "${src}" "${dst}" 2> /dev/null \
+			|| ${nsenter_cmd} -t 1 -m -- mount --bind "${src}" "${dst}" 2> /dev/null
+	else
+		mount -o bind "${src}" "${dst}" 2> /dev/null \
+			|| mount --bind "${src}" "${dst}" 2> /dev/null
+	fi
+}
+
+# re-ensure converted mounts from this boot stay active on manual apply
+nmfh_reapply_converted_mounts() {
+	[ -f "${CONVERTED_MOUNTS_FILE}" ] || return 0
+	nmfh_sync_converted_mounts_boot
+	[ -s "${CONVERTED_MOUNTS_FILE}" ] || return 0
+
+	tab=$(printf '\t')
+	tmp_file="${CONVERTED_MOUNTS_FILE}.tmp.$$"
+	rules_cache=""
+	rules_loaded=0
+	: > "${tmp_file}" 2> /dev/null
+
+	while IFS="${tab}" read -r mp backing || [ -n "${mp}" ]; do
+		[ -n "${mp}" ] && [ -n "${backing}" ] || continue
+
+		if [ ! -e "${backing}" ]; then
+			nmfh_log "SKIP converted mount (backing missing): ${mp} -> ${backing}"
+			continue
+		fi
+
+		if ! err=$("${NM_BIN}" rule add "${mp}" "${backing}" 2>&1); then
+			if [ "${rules_loaded}" -eq 0 ]; then
+				rules_cache=$("${NM_BIN}" rule list 2> /dev/null || true)
+				rules_loaded=1
+			fi
+			if ! printf '%s\n' "${rules_cache}" | grep -Fxq -- "${mp} -> ${backing}"; then
+				nmfh_log "FAILED restore converted mount: ${mp} -> ${backing}${err:+ (${err})}"
+			fi
+		fi
+		printf '%s\t%s\n' "${mp}" "${backing}" >> "${tmp_file}" 2> /dev/null
+	done < "${CONVERTED_MOUNTS_FILE}"
+
+	mv -f "${tmp_file}" "${CONVERTED_MOUNTS_FILE}" 2> /dev/null || rm -f "${tmp_file}"
+	return 0
+}
+
+# delete NoMount rule and re-bind <backing> onto <mp>
+nmfh_restore_bind_mount() {
+	mp=$1
+	backing=$2
+	"${NM_BIN}" rule del "${mp}" 2> /dev/null || true
+
+	if nmfh_is_mounted_in_pid1 "${mp}"; then
+		nmfh_log "ok (reverted converted mount, already mounted): ${mp}"
+	elif [ ! -e "${backing}" ] || [ ! -e "${mp}" ]; then
+		nmfh_log "WARN: removed converted mount rule but skipped re-bind (path missing): ${mp} <- ${backing}"
+	elif nmfh_mount_bind_global "${backing}" "${mp}"; then
+		nmfh_log "ok (reverted converted mount): ${mp} <- ${backing}"
+	else
+		nmfh_log "WARN: removed converted mount rule but failed re-bind: ${mp} <- ${backing}"
+		return 1
+	fi
+	return 0
+}
+
+# revert a single converted mount from .converted_mounts (used by WebUI per-rule delete)
+nmfh_revert_converted_mount() {
+	vpath=$(nmfh_norm_vpath "$1")
+	[ -n "${vpath}" ] || return 1
+	[ -f "${CONVERTED_MOUNTS_FILE}" ] || return 1
+	nmfh_sync_converted_mounts_boot
+	[ -s "${CONVERTED_MOUNTS_FILE}" ] || return 1
+
+	if ! nmfh_resolve_nm_bin; then
+		nmfh_log "WARN: NoMount binary not available, cannot revert ${vpath}"
+		return 1
+	fi
+
+	rpath=$(NMFH_TV="${vpath}" awk -F '\t' 'NF >= 2 && $1 == ENVIRON["NMFH_TV"] { print $2; exit }' "${CONVERTED_MOUNTS_FILE}" 2> /dev/null)
+	[ -n "${rpath}" ] || return 1
+
+	nmfh_restore_bind_mount "${vpath}" "${rpath}" || return 1
+	nmfh_unrecord_converted_mount "${vpath}"
+	return 0
+}
+
+# revert all converted mounts back to bind mounts
+nmfh_revert_converted_mounts() {
+	[ -f "${CONVERTED_MOUNTS_FILE}" ] || return 0
+	nmfh_sync_converted_mounts_boot
+	[ -s "${CONVERTED_MOUNTS_FILE}" ] || return 0
+
+	if ! nmfh_resolve_nm_bin; then
+		nmfh_log "WARN: NoMount binary not available, skipped converted mount revert"
+		return 1
+	fi
+
+	reverted=0
+	failed=0
+	tab=$(printf '\t')
+	tmp_file="${CONVERTED_MOUNTS_FILE}.tmp.$$"
+	sorted_file="${CONVERTED_MOUNTS_FILE}.sort.$$"
+	src_file="${CONVERTED_MOUNTS_FILE}"
+	if LC_ALL=C sort "${CONVERTED_MOUNTS_FILE}" > "${sorted_file}" 2> /dev/null && [ -s "${sorted_file}" ]; then
+		src_file="${sorted_file}"
+	fi
+	: > "${tmp_file}" 2> /dev/null
+	while IFS="${tab}" read -r vpath rpath || [ -n "${vpath}" ]; do
+		[ -n "${vpath}" ] && [ -n "${rpath}" ] || continue
+		if nmfh_restore_bind_mount "${vpath}" "${rpath}"; then
+			reverted=$((reverted + 1))
+		else
+			printf '%s\t%s\n' "${vpath}" "${rpath}" >> "${tmp_file}" 2> /dev/null
+			failed=$((failed + 1))
+		fi
+	done < "${src_file}"
+	rm -f "${sorted_file}"
+
+	mv -f "${tmp_file}" "${CONVERTED_MOUNTS_FILE}" 2> /dev/null || rm -f "${tmp_file}"
+	if [ "${reverted}" -gt 0 ]; then
+		nmfh_log "Reverted ${reverted} converted mount(s)"
+	fi
+	[ "${failed}" -eq 0 ]
+}
+
+
 # Parse and apply one line from custom_whiteout.txt
 # Format: <vpath> [pkg | uid | start-end | all] [!excl_pkg | !excl_uid | !start-end]
 nmfh_apply_whiteout_line() {
@@ -699,12 +1127,20 @@ nmfh_apply_whiteout_line() {
 }
 
 nmfh_count_applied_rules() {
-	[ -f "${APPLIED_RULES_FILE}" ] || {
-		printf '0'
-		return 0
-	}
-	count=$(grep -c '[^[:space:]]' "${APPLIED_RULES_FILE}" 2> /dev/null | tr -d ' ')
-	printf '%s' "${count:-0}"
+	count=0
+	if [ -f "${APPLIED_RULES_FILE}" ]; then
+		applied_count=$(grep -c '[^[:space:]]' "${APPLIED_RULES_FILE}" 2> /dev/null | tr -d ' ')
+		count=$((count + ${applied_count:-0}))
+	fi
+	if [ -s "${CONVERTED_MOUNTS_FILE}" ]; then
+		cur_boot=$(nmfh_get_boot_id)
+		saved_boot=$(cat "${BOOT_ID_FILE}" 2> /dev/null | tr -d '\r\n')
+		if [ -z "${cur_boot}" ] || [ "${saved_boot}" = "${cur_boot}" ]; then
+			conv_count=$(grep -c '[^[:space:]]' "${CONVERTED_MOUNTS_FILE}" 2> /dev/null | tr -d ' ')
+			count=$((count + ${conv_count:-0}))
+		fi
+	fi
+	printf '%s' "${count}"
 }
 
 # remove a single rule entry from .applied_rules (used by WebUI per-rule delete)

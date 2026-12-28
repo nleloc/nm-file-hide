@@ -15,6 +15,7 @@ const DEFAULT_CONFIG = {
 	config_paths_hiding__non_standard_sdcard: '0',
 	config_paths_hiding__non_standard_sdcard_android: '0',
 	config_hide_custom_recovery: '0',
+	config_hide_suspicious_mounts: '0',
 	config_custom_rom_blacklist_mode: '1',
 	config_custom_rom_uids: '',
 	config_hide_custom_rom_paths: '0',
@@ -65,6 +66,7 @@ const TOGGLE_IDS = [
 	'rom_props',
 	'pif_props',
 	'nmfh_logs',
+	'hide_suspicious_mounts',
 ]
 
 // shared runtime state
@@ -75,6 +77,7 @@ let currentPage = 'home'
 
 let whiteoutRules = []
 let redirectRules = []
+let convertedMounts = new Map()
 let activeRuleTab = 'whiteout'
 let ruleSearchQuery = ''
 let filteredRules = []
@@ -421,10 +424,16 @@ function createRuleRowElement(rule) {
 	uidBadge.textContent = formatRuleUidBadge(rule)
 	badges.appendChild(uidBadge)
 
+	const parts = ruleToAppliedParts(rule)
+	const isGlobalRule =
+		(rule.uid ?? 0) === 0 && ((rule.uid_end ?? 0) === 0 || (rule.uid_end ?? 0) === 4294967295) && !rule.deny_start
+	const rpath = (rule.real || '').replace(/(.+?)\/+$/, '$1')
+	const isConvertedMount = !rule.whiteout && isGlobalRule && Boolean(rpath) && convertedMounts.get(parts.vpath) === rpath
+
 	if (!rule.whiteout) {
 		const typeBadge = document.createElement('span')
 		typeBadge.className = 'rule-badge rule-badge--redirect'
-		typeBadge.textContent = 'Redirect'
+		typeBadge.textContent = isConvertedMount ? 'Converted' : 'Redirect'
 		badges.appendChild(typeBadge)
 	}
 
@@ -442,17 +451,30 @@ function createRuleRowElement(rule) {
 	const delBtn = document.createElement('button')
 	delBtn.type = 'button'
 	delBtn.className = 'remove-btn ripple-host'
-	delBtn.title = 'Delete rule'
-	delBtn.setAttribute('aria-label', `Delete rule ${rule.virtual}`)
-	delBtn.innerHTML =
-		'<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360Z"/></svg>'
+	delBtn.title = isConvertedMount ? 'Revert converted mount' : 'Delete rule'
+	delBtn.setAttribute('aria-label', `${isConvertedMount ? 'Revert converted mount' : 'Delete rule'} ${rule.virtual}`)
+	delBtn.innerHTML = isConvertedMount
+		? '<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-200v-80h284q63 0 109.5-40T720-420q0-60-46.5-100T564-560H312l104 104-56 56-200-200 200-200 56 56-104 104h252q97 0 166.5 63T800-420q0 94-69.5 157T564-200H280Z"/></svg>'
+		: '<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360Z"/></svg>'
 
 	delBtn.addEventListener('click', async () => {
 		delBtn.disabled = true
+		if (isConvertedMount) {
+			const res = await exec(
+				`( NMFH_MANUAL_RUN=1; [ -f ${PERSISTENT_DIR}/config.sh ] && . ${PERSISTENT_DIR}/config.sh; MODDIR=${MODDIR} . ${MODDIR}/utils.sh && nmfh_acquire_lock 10 || exit 1; trap 'nmfh_release_lock' EXIT; rc=0; nmfh_revert_converted_mount ${shellQuote(parts.vpath)} || rc=1; nmfh_update_description; exit $rc )`,
+			)
+			await Promise.all([refreshStatusAndRules(), loadLogs()])
+			if (res.errno === 0) {
+				showPrompt(`Reverted ${rule.virtual}`)
+			} else {
+				delBtn.disabled = false
+				showPrompt(res.stderr || 'Failed to revert mount', false)
+			}
+			return
+		}
 		const nmBin = await getNmBin()
 		const res = await exec(buildDeleteRuleCmd(nmBin, rule))
 		if (res.errno === 0) {
-			const parts = ruleToAppliedParts(rule)
 			await exec(
 				`MODDIR=${MODDIR} . ${MODDIR}/utils.sh && nmfh_unrecord_rule ${shellQuote(parts.mode)} ${shellQuote(parts.uid)} ${shellQuote(parts.excl)} ${shellQuote(parts.vpath)} && nmfh_update_description`,
 			)
@@ -544,9 +566,18 @@ function ruleToAppliedParts(r) {
 
 function matchesAppliedSet(appliedSet, r) {
 	const p = ruleToAppliedParts(r)
-	if (appliedSet.has(`${p.mode} ${p.uid} ${p.excl} ${p.vpath}`)) return true
+	const vpath = p.vpath
+	if (appliedSet.has(`${p.mode} ${p.uid} ${p.excl} ${vpath}`)) return true
+	// global/default rule forms
+	if ((r.uid ?? 0) === 0 && ((r.uid_end ?? 0) === 0 || (r.uid_end ?? 0) === 4294967295) && !r.deny_start) {
+		const rpath = (r.real || '').replace(/(.+?)\/+$/, '$1')
+		if (!r.whiteout && rpath && convertedMounts.get(vpath) === rpath) return true
+		if (appliedSet.has(`default - - ${vpath}`)) return true
+		if (appliedSet.has(`range all - ${vpath}`)) return true
+		if (appliedSet.has(`uid 0 - ${vpath}`)) return true
+	}
 	if ((r.uid ?? 0) === 0 && (r.uid_end ?? 0) === 0) {
-		return appliedSet.has(`uid 0 ${p.excl} ${p.vpath}`)
+		return appliedSet.has(`uid 0 ${p.excl} ${vpath}`)
 	}
 	return false
 }
@@ -573,16 +604,33 @@ function refreshStatusAndRules(showFeedback = false) {
 				pendingRefreshFeedback = false
 
 				const nmBin = await getNmBin()
-				const [verRes, listRes, appliedRes] = await Promise.all([
+				const [verRes, listRes, appliedRes, convertedRes, savedBootRes, curBootRes] = await Promise.all([
 					exec(`${nmBin} version`),
 					exec(`${nmBin} rule list --json`),
 					exec(`cat ${PERSISTENT_DIR}/.applied_rules 2>/dev/null`),
+					exec(`cat ${PERSISTENT_DIR}/.converted_mounts 2>/dev/null`),
+					exec(`cat ${PERSISTENT_DIR}/.boot_id 2>/dev/null`),
+					exec(
+						'cat /proc/sys/kernel/random/boot_id 2>/dev/null || awk \'$1 == "btime" && $2 != "" { print "fallback-" $2; exit }\' /proc/stat 2>/dev/null',
+					),
 				])
 				const appliedSet = new Set(
 					(appliedRes.errno === 0 ? appliedRes.stdout : '')
 						.split(/\r?\n/)
 						.map((l) => l.trim().replace(/^range (\d+)-\1 /, 'uid $1 ').replace(/(.+?)\/+$/, '$1'))
 						.filter(Boolean),
+				)
+				const curBootId = curBootRes.errno === 0 ? curBootRes.stdout.trim() : ''
+				const savedBootId = savedBootRes.errno === 0 ? savedBootRes.stdout.trim() : ''
+				const convertedBootValid = !curBootId || (Boolean(savedBootId) && savedBootId === curBootId)
+				convertedMounts = new Map(
+					convertedBootValid
+						? (convertedRes.errno === 0 ? convertedRes.stdout : '')
+								.split(/\r?\n/)
+								.map((l) => l.replace(/\r$/, '').split('\t'))
+								.filter((cols) => cols.length >= 2 && cols[0] && cols[1])
+								.map((cols) => [cols[0].replace(/(.+?)\/+$/, '$1'), cols[1].replace(/(.+?)\/+$/, '$1')])
+						: [],
 				)
 
 				const rawVer = verRes.errno === 0 ? verRes.stdout.trim().split(/\r?\n/)[0] : ''
@@ -596,7 +644,7 @@ function refreshStatusAndRules(showFeedback = false) {
 							whiteoutRules = parsed.filter((r) => Boolean(r.whiteout) && matchesAppliedSet(appliedSet, r))
 							redirectRules = parsed.filter(
 								(r) =>
-									!r.whiteout && !r.virtual_dir && typeof r.real === 'string' && r.real.startsWith(`${PERSISTENT_DIR}/`),
+									!r.whiteout && !r.virtual_dir && typeof r.real === 'string' && matchesAppliedSet(appliedSet, r),
 							)
 						} else {
 							whiteoutRules = []
@@ -1242,22 +1290,62 @@ function setupHomeHandlers() {
 
 	const removeRulesBtn = document.getElementById('remove-rules-btn')
 	const removeRulesDialog = document.getElementById('remove-rules-dialog')
+	const removeOptRules = document.getElementById('remove-opt-rules')
+	const removeOptConverted = document.getElementById('remove-opt-converted')
 	const removeCancelBtn = document.getElementById('remove-rules-cancel-btn')
 	const removeConfirmBtn = document.getElementById('remove-rules-confirm-btn')
 
-	removeRulesBtn?.addEventListener('click', () => removeRulesDialog?.showModal())
+	const syncRemoveConfirmState = () => {
+		if (!removeConfirmBtn) return
+		removeConfirmBtn.disabled = !(removeOptRules?.checked || removeOptConverted?.checked)
+	}
+
+	removeOptRules?.addEventListener('change', syncRemoveConfirmState)
+	removeOptConverted?.addEventListener('change', syncRemoveConfirmState)
+
+	removeRulesBtn?.addEventListener('click', () => {
+		if (removeOptRules) removeOptRules.checked = true
+		if (removeOptConverted) removeOptConverted.checked = false
+		syncRemoveConfirmState()
+		removeRulesDialog?.showModal()
+	})
 	removeCancelBtn?.addEventListener('click', () => removeRulesDialog?.close())
 	removeConfirmBtn?.addEventListener('click', async () => {
+		const doRules = Boolean(removeOptRules?.checked)
+		const doConverted = Boolean(removeOptConverted?.checked)
+		if (!doRules && !doConverted) return
+
 		removeRulesDialog?.close()
 		await configWriteChain
+
+		const steps = ['rc=0']
+		if (doRules) {
+			steps.push(
+				`{ nmfh_cleanup_applied_rules && rm -rf ${PERSISTENT_DIR}/fake_files && mkdir -p ${PERSISTENT_DIR}/fake_files; } || rc=1`,
+			)
+		}
+		if (doConverted) {
+			steps.push('nmfh_revert_converted_mounts || rc=1')
+		}
+		steps.push('nmfh_update_description', 'exit $rc')
+
 		const res = await exec(
-			`[ -f ${PERSISTENT_DIR}/config.sh ] && . ${PERSISTENT_DIR}/config.sh; MODDIR=${MODDIR} . ${MODDIR}/utils.sh && nmfh_acquire_lock 10 && { trap 'nmfh_release_lock' EXIT; nmfh_cleanup_applied_rules && rm -rf ${PERSISTENT_DIR}/fake_files && mkdir -p ${PERSISTENT_DIR}/fake_files && nmfh_update_description; }`,
+			`( NMFH_MANUAL_RUN=1; [ -f ${PERSISTENT_DIR}/config.sh ] && . ${PERSISTENT_DIR}/config.sh; MODDIR=${MODDIR} . ${MODDIR}/utils.sh && nmfh_acquire_lock 10 || exit 1; trap 'nmfh_release_lock' EXIT; ${steps.join('; ')} )`,
 		)
+		await Promise.all([refreshStatusAndRules(false), loadLogs()])
 		if (res.errno === 0) {
-			await Promise.all([refreshStatusAndRules(false), loadLogs()])
-			showPrompt('All NMFH rules removed')
+			if (doRules && doConverted) {
+				showPrompt('Hiding rules removed & converted mounts reverted')
+			} else if (doRules) {
+				showPrompt('NMFH hiding rules removed')
+			} else {
+				showPrompt('Converted mounts reverted')
+			}
 		} else {
-			showPrompt(res.stderr || 'Failed to remove NMFH rules', false)
+			showPrompt(
+				res.stderr || (doConverted && !doRules ? 'Failed to revert converted mounts' : 'Failed to remove NMFH rules'),
+				false,
+			)
 		}
 	})
 }

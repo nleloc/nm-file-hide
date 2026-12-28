@@ -36,6 +36,14 @@ nmfh_cleanup_applied_rules
 rm -rf "${PERSISTENT_DIR}/fake_files"
 mkdir -p "${PERSISTENT_DIR}/fake_files"
 
+# Hide suspicious root-related bind mounts by converting them to NoMount rules
+if [ "${config_hide_suspicious_mounts}" = "1" ]; then
+	nmfh_log "Scanning for suspicious mounts..."
+	nmfh_convert_suspicious_mounts
+else
+	nmfh_revert_converted_mounts
+fi
+
 # Preload package->UID cache once if any scope uses package names
 need_pkg_cache=0
 case "${config_paths_hiding_uids}${config_custom_rom_uids}" in

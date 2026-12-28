@@ -5,6 +5,7 @@ config_paths_hiding_blacklist_mode=1
 config_paths_hiding_uids=''
 
 # Paths Hiding
+config_hide_suspicious_mounts=0
 config_paths_hiding__data_local_tmp=0
 config_paths_hiding__non_standard_sdcard=0
 config_paths_hiding__non_standard_sdcard_android=0
