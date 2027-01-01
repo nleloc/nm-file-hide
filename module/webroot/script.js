@@ -158,6 +158,7 @@ function checkMMRL() {
 const PAGE_TITLES = {
 	home: 'NM File Hide',
 	toggles: 'Options',
+	custom: 'Custom',
 	logs: 'Logs',
 }
 
@@ -179,8 +180,10 @@ function navigate(page) {
 		}
 	})
 
+	// Logs is a sub-view of Home, so keep Home highlighted in the bottom bar
+	const navTarget = page === 'logs' ? 'home' : page
 	document.querySelectorAll('.bottom-bar-item').forEach((btn) => {
-		if (btn.dataset.page === page) btn.setAttribute('selected', '')
+		if (btn.dataset.page === navTarget) btn.setAttribute('selected', '')
 		else btn.removeAttribute('selected')
 	})
 
@@ -189,7 +192,9 @@ function navigate(page) {
 	if (titleEl) titleEl.textContent = PAGE_TITLES[page]
 	if (versionEl) versionEl.style.display = page === 'home' ? 'inline' : 'none'
 
-	document.getElementById('apply-fab')?.classList.toggle('show', page === 'toggles')
+	document.getElementById('back-btn')?.classList.toggle('show', page === 'logs')
+	document.getElementById('open-logs-btn')?.classList.toggle('show', page === 'home')
+	document.getElementById('apply-fab')?.classList.toggle('show', page === 'toggles' || page === 'custom')
 	document.getElementById('copy-logs-btn')?.classList.toggle('show', page === 'logs')
 	document.getElementById('save-logs-btn')?.classList.toggle('show', page === 'logs')
 
@@ -1372,6 +1377,9 @@ document.addEventListener('DOMContentLoaded', () => {
 	setupAppPicker()
 	setupApplyAndReset()
 	setupLogsHandlers()
+
+	document.getElementById('open-logs-btn')?.addEventListener('click', () => navigate('logs'))
+	document.getElementById('back-btn')?.addEventListener('click', () => navigate('home'))
 
 	document.querySelectorAll('.bottom-bar-item').forEach((btn) => {
 		btn.addEventListener('click', () => navigate(btn.dataset.page))

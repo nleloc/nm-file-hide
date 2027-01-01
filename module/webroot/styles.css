@@ -82,12 +82,16 @@ body {
 .header-actions {
 	display: flex;
 	align-items: center;
-	gap: 4px;
 	flex-shrink: 0;
+}
+
+.header-actions .header-btn.show ~ .header-btn.show {
+	margin-left: 4px;
 }
 
 .header-btn {
 	opacity: 0;
+	visibility: hidden;
 	max-width: 0;
 	padding: 0 !important;
 	margin: 0;
@@ -98,6 +102,7 @@ body {
 
 .header-btn.show {
 	opacity: 1;
+	visibility: visible;
 	max-width: 200px;
 	overflow: visible;
 	pointer-events: auto;
@@ -160,6 +165,14 @@ body {
 
 .header-icon-btn:not(.show) {
 	width: 0;
+}
+
+.header-back-btn:not(.show) {
+	margin-right: -8px;
+}
+
+.header-back-btn.show {
+	margin-left: -8px;
 }
 
 .header-icon-btn:active {

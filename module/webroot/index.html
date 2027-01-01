@@ -11,11 +11,17 @@
 	<body>
 		<!-- Header -->
 		<header class="header" unresolved>
+			<button type="button" class="header-btn header-icon-btn header-back-btn ripple-host" id="back-btn" title="Back" aria-label="Back to Home">
+				<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="m313-440 224 224-57 56-320-320 320-320 57 56-224 224h487v80H313Z"/></svg>
+			</button>
 			<div class="title-container">
 				<h1 id="title">NM File Hide</h1>
 				<span id="version-text"></span>
 			</div>
 			<div class="header-actions">
+				<button type="button" class="header-btn header-icon-btn ripple-host show" id="open-logs-btn" title="Logs" aria-label="Open logs">
+					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-280h280v-80H280v80Zm0-160h400v-80H280v80Zm0-160h400v-80H280v80Zm-80 480q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0-560v560-560Z"/></svg>
+				</button>
 				<button type="button" class="header-btn header-icon-btn ripple-host" id="copy-logs-btn" title="Copy logs" aria-label="Copy logs">
 					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M360-240q-33 0-56.5-23.5T280-320v-480q0-33 23.5-56.5T360-880h360q33 0 56.5 23.5T800-800v480q0 33-23.5 56.5T720-240H360Zm0-80h360v-480H360v480ZM200-80q-33 0-56.5-23.5T120-160v-560h80v560h440v80H200Zm160-240v-480 480Z"/></svg>
 				</button>
@@ -302,27 +308,6 @@
 						</div>
 					</div>
 
-					<!-- Custom Whiteouts -->
-					<div class="box control-panel">
-						<h3>Custom whiteouts</h3>
-						<div class="box-content">
-							<div class="list-item field-item">
-								<textarea
-									class="m3-textarea"
-									id="custom_whiteout_text_field"
-									rows="5"
-                  placeholder="# Example:&#10;/storage/emulated/0/sus_file&#10;/data/local/tmp/trash 10367&#10;/product/sus_file com.mmb.bank"
-									autocapitalize="off"
-									spellcheck="false"
-								></textarea>
-								<span class="field-hint">&lt;path&gt; [pkg | uid | start-end | all] [!exclusion]<br />(default: 10000-19999)</span>
-								<div class="btn-row">
-									<button type="button" class="m3-btn m3-btn--tonal ripple-host" id="custom_rules_save_btn">Save list</button>
-								</div>
-							</div>
-						</div>
-					</div>
-
 					<div class="action-footer">
 						<button type="button" class="m3-btn m3-btn--danger ripple-host" id="reset-btn">
 							<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-160q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-690v-110h80v280H520v-80h168q-32-56-87.5-88T480-720q-100 0-170 70t-70 170q0 100 70 170t170 70q77 0 139-44t87-116h84q-28 106-114 173t-196 67Z"/></svg>
@@ -334,7 +319,35 @@
 				</div>
 			</section>
 
-			<!-- LOGS -->
+			<!-- CUSTOM tab -->
+			<section class="page-view" id="page-custom" data-active="false">
+				<div class="body-scroll">
+					<!-- Custom Whiteouts -->
+					<div class="box control-panel">
+						<h3>Custom whiteouts</h3>
+						<div class="box-content">
+							<div class="list-item field-item">
+								<textarea
+									class="m3-textarea"
+									id="custom_whiteout_text_field"
+									rows="8"
+									placeholder="# Example:&#10;/storage/emulated/0/sus_file&#10;/data/local/tmp/trash 10367&#10;/product/sus_file com.mmb.bank"
+									autocapitalize="off"
+									spellcheck="false"
+								></textarea>
+								<span class="field-hint">&lt;path&gt; [pkg | uid | start-end | all] [!exclusion]<br />(default: 10000-19999)</span>
+								<div class="btn-row">
+									<button type="button" class="m3-btn m3-btn--tonal ripple-host" id="custom_rules_save_btn">Save list</button>
+								</div>
+							</div>
+						</div>
+					</div>
+
+					<div class="placeholder"></div>
+				</div>
+			</section>
+
+			<!-- LOGS (Home sub-view) -->
 			<section class="page-view" id="page-logs" data-active="false">
 				<div class="body-fill">
 					<div class="box control-panel">
@@ -426,14 +439,14 @@
 				<span class="bottom-bar-item-text">Options</span>
 			</button>
 
-			<button type="button" class="bottom-bar-item" id="nav-logs" data-page="logs">
+			<button type="button" class="bottom-bar-item" id="nav-custom" data-page="custom">
 				<span class="bottom-bar-icon bottom-bar-icon--outline">
-					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-280h280v-80H280v80Zm0-160h400v-80H280v80Zm0-160h400v-80H280v80Zm-80 480q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0-560v560-560Z"/></svg>
+					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M320-240h320v-80H320v80Zm0-160h320v-80H320v80ZM240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h320l240 240v480q0 33-23.5 56.5T720-80H240Zm280-520v-200H240v640h480v-440H520ZM240-800v200-200 640-640Z"/></svg>
 				</span>
 				<span class="bottom-bar-icon bottom-bar-icon--filled">
-					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M280-280h280v-80H280v80Zm0-160h400v-80H280v80Zm0-160h400v-80H280v80Zm-80 480q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Z"/></svg>
+					<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M320-240h320v-80H320v80Zm0-160h320v-80H320v80ZM240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h320l240 240v480q0 33-23.5 56.5T720-80H240Zm280-520h200L520-800v200Z"/></svg>
 				</span>
-				<span class="bottom-bar-item-text">Logs</span>
+				<span class="bottom-bar-item-text">Custom</span>
 			</button>
 		</nav>
 
