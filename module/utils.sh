@@ -23,7 +23,12 @@ USER_APP_UID_RANGE="10000-19999"
 
 ## custom rom name
 # unique name (does not match the system's)
-CUSTOM_ROM_NAMES="lineage|infinity|evolution|crdroid|mistos|axion|pixelos|pixelexperience|rising|lunaris|halcyon|havoc|alphadroid|bliss|calyx|derpfest|graphene|lmodroid|lumine|matrixx|clover|yaap|aospa|cherish|corvus|bananadroid|ricedroid|afterlife|voltageos|arrowos|sparkos|superioros|projectelixir"
+CUSTOM_ROM_UNIQUE_NAMES="lineage|crdroid|mistos|axion|pixelos|pixelexperience|lunaris|halcyon|alphadroid|calyx|derpfest|graphene|lmodroid|lumine|matrixx|aospa|corvus|bananadroid|ricedroid|voltageos|arrowos|sparkos|superioros|projectelixir"
+
+# generic / short words need word/camelCase boundary matching
+CUSTOM_ROM_BOUNDARY_NAMES="infinity|evolution|rising|havoc|bliss|clover|cherish|afterlife|yaap"
+
+CUSTOM_ROM_NAMES="${CUSTOM_ROM_UNIQUE_NAMES}|${CUSTOM_ROM_BOUNDARY_NAMES}"
 
 # names could conflict with important props (too short, etc)
 CUSTOM_ROM_PROP_PREFIXES="cm|voltage|spark|arrow|superior|elixir|ancient|awaken|derp"
@@ -532,7 +537,10 @@ nmfh_apply_custom_rom_rule() {
 
 # check whether any component of a path matches CUSTOM_ROM_NAMES (case-insensitive)
 nmfh_path_matches_custom_rom() {
-	printf '%s' "$1" | grep -qiE "${CUSTOM_ROM_NAMES}"
+	printf '%s\n' "$1" | LC_ALL=C grep -qiE "${CUSTOM_ROM_UNIQUE_NAMES}" && return 0
+	printf '%s\n' "$1" |
+		LC_ALL=C sed -E 's/([a-z])([A-Z])/\1_\2/g; s/([A-Z])([A-Z][a-z])/\1_\2/g' |
+		LC_ALL=C grep -qiE "(^|[^a-zA-Z])(lib)?(${CUSTOM_ROM_BOUNDARY_NAMES})(os|roms?|x)?([^a-zA-Z]|$)"
 }
 
 # Single-pass find with -prune so nested children inside matched dirs are not flooded
@@ -551,15 +559,16 @@ nmfh_find_custom_rom() {
 	for d in ${roots}; do
 		set -- "$@" "${d}"
 	done
-  set -- "$@" -mindepth 1
+	set -- "$@" -mindepth 1
 	if [ -n "${extra}" ]; then
 		# shellcheck disable=SC2086
 		set -- "$@" ${extra}
 	fi
 
-	set -- "$@" "("
+	# group -o branches inside outer parens so -mindepth / extra apply to all branches
+	set -- "$@" "(" "(" "("
 	first=1
-	for name in $(printf '%s' "${CUSTOM_ROM_NAMES}" | tr '|' ' '); do
+	for name in $(printf '%s' "${CUSTOM_ROM_UNIQUE_NAMES}" | tr '|' ' '); do
 		if [ "${first}" = "1" ]; then
 			set -- "$@" -iname "*${name}*"
 			first=0
@@ -567,9 +576,24 @@ nmfh_find_custom_rom() {
 			set -- "$@" -o -iname "*${name}*"
 		fi
 	done
-	set -- "$@" ")" -prune -print
+	set -- "$@" ")" -prune -print ")"
 
-	find "$@" 2> /dev/null
+	# don't prune boundary names in find so real ROM files inside false-positive dirs are still found
+	set -- "$@" -o "(" "("
+	first=1
+	for name in $(printf '%s' "${CUSTOM_ROM_BOUNDARY_NAMES}" | tr '|' ' '); do
+		if [ "${first}" = "1" ]; then
+			set -- "$@" -iname "*${name}*"
+			first=0
+		else
+			set -- "$@" -o -iname "*${name}*"
+		fi
+	done
+	set -- "$@" ")" -print ")" ")"
+
+	find "$@" 2> /dev/null | while IFS= read -r _p; do
+		[ -n "${_p}" ] && nmfh_path_matches_custom_rom "${_p}" && printf '%s\n' "${_p}"
+	done | awk '{sub(/\r$/, ""); if (length($0) > 1) sub(/\/+$/, ""); a = $0; while (sub(/\/[^\/]+$/, "", a) && a != "") if (a in k) next; k[$0] = 1; print}'
 }
 
 nmfh_escape_mountinfo() {
