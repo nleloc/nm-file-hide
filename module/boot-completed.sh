@@ -70,8 +70,6 @@ if [ "${config_hide_addon_d}" = "1" ] \
 	|| [ "${config_hide_lineage_strings}" = "1" ] \
 	|| [ "${config_hide_lineage_rc}" = "1" ] \
 	|| [ "${config_hide_custom_recovery}" = "1" ] \
-	|| [ "${config_paths_hiding__non_standard_sdcard}" = "1" ] \
-	|| [ "${config_paths_hiding__non_standard_sdcard_android}" = "1" ] \
 	|| [ "${config_paths_hiding__data_local_tmp}" = "1" ]; then
 	nmfh_ensure_scope_cache "${config_blacklist_mode:-1}" "${config_scope_uids}"
 fi
@@ -197,9 +195,7 @@ fi
 
 # avoid useless wait (saves 1min in 10y ahhhh moment)
 need_sdcard=0
-if [ "${config_hide_custom_recovery}" = "1" ] \
-	|| [ "${config_paths_hiding__non_standard_sdcard}" = "1" ] \
-	|| [ "${config_paths_hiding__non_standard_sdcard_android}" = "1" ]; then
+if [ "${config_hide_custom_recovery}" = "1" ]; then
 	need_sdcard=1
 elif [ -f "${PERSISTENT_DIR}/custom_whiteout.txt" ] \
 	&& grep -qE '^[^#]*(/storage/emulated/0|/sdcard)' "${PERSISTENT_DIR}/custom_whiteout.txt" 2> /dev/null; then
@@ -226,47 +222,10 @@ fi
 # more thingy :p
 if [ "${config_hide_custom_recovery}" = "1" ]; then
 	nmfh_log "Hiding custom recovery..."
-	recovery_paths="/vendor/bin/install-recovery.sh /system/bin/install-recovery.sh"
-	if [ "${config_paths_hiding__non_standard_sdcard}" != "1" ]; then
-		recovery_paths="/storage/emulated/0/Fox /storage/emulated/0/TWRP /storage/emulated/0/PitchBlack ${recovery_paths}"
-	fi
-	for path in ${recovery_paths}; do
+	for path in /storage/emulated/0/Fox /storage/emulated/0/TWRP /storage/emulated/0/PitchBlack /vendor/bin/install-recovery.sh /system/bin/install-recovery.sh; do
 		if [ -e "${path}" ] || [ -L "${path}" ]; then
 			nmfh_apply_paths_hiding_rule "${path}"
 		fi
-	done
-fi
-
-# Non-standard /storage/emulated/0
-if [ "${config_paths_hiding__non_standard_sdcard}" = "1" ]; then
-	nmfh_log "Hiding non-standard /sdcard..."
-	standard_paths="Alarms Android Audiobooks DCIM Documents Download Movies Music Notifications Pictures Podcasts Recordings Ringtones MIUI"
-
-	for entry in /storage/emulated/0/*; do
-    [ -e "${entry}" ] || [ -L "${entry}" ] || continue
-		base=${entry##*/}
-		pass=0
-		for std in ${standard_paths}; do
-			if [ "${base}" = "${std}" ]; then
-				pass=1
-				break
-			fi
-		done
-		[ "${pass}" = "1" ] && continue
-		nmfh_apply_paths_hiding_rule "${entry}"
-	done
-fi
-
-# Non-standard /storage/emulated/0/Android
-if [ "${config_paths_hiding__non_standard_sdcard_android}" = "1" ]; then
-	nmfh_log "Hiding non-standard /sdcard/Android..."
-	for entry in /storage/emulated/0/Android/*; do
-    [ -e "${entry}" ] || [ -L "${entry}" ] || continue
-		base=${entry##*/}
-		case "${base}" in
-			data | media | obb) continue ;;
-		esac
-		nmfh_apply_paths_hiding_rule "${entry}"
 	done
 fi
 

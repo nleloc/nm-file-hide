@@ -8,8 +8,6 @@ config_hide_suspicious_mounts=0
 
 # Paths Hiding
 config_paths_hiding__data_local_tmp=0
-config_paths_hiding__non_standard_sdcard=0
-config_paths_hiding__non_standard_sdcard_android=0
 config_hide_custom_recovery=0
 
 # Custom ROM Hiding
