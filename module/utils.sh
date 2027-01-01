@@ -293,6 +293,41 @@ nmfh_redirect_uid() {
 	fi
 }
 
+NMFH_ACTIVE_USERS=""
+NMFH_ACTIVE_USERS_LOADED=0
+
+# list active users (only 0 unless secondary users are enabled)
+nmfh_load_active_users() {
+	if [ "${config_include_secondary_users}" != "1" ]; then
+		NMFH_ACTIVE_USERS="0"
+		NMFH_ACTIVE_USERS_LOADED=0
+		return 0
+	fi
+	if [ "${NMFH_ACTIVE_USERS_LOADED}" = "1" ] && [ -n "${NMFH_ACTIVE_USERS}" ]; then
+		return 0
+	fi
+
+	_users=""
+	_raw_users=$(cmd user list 2> /dev/null)
+	[ -z "${_raw_users}" ] && _raw_users=$(pm list users 2> /dev/null)
+	if [ -n "${_raw_users}" ]; then
+		_users=$(printf '%s\n' "${_raw_users}" | sed -n 's/.*UserInfo{\([0-9][0-9]*\):.*/\1/p')
+	fi
+	if [ -z "${_users}" ]; then
+		for _ud in /data/user/[0-9]*; do
+			[ -d "${_ud}" ] || continue
+			_uid_dir=${_ud##*/}
+			case "${_uid_dir}" in
+				'' | *[!0-9]*) continue ;;
+			esac
+			_users="${_users}${NMFH_NL}${_uid_dir}"
+		done
+	fi
+	NMFH_ACTIVE_USERS=$(printf '0\n%s\n' "${_users}" | awk '/^[0-9]+$/ && !seen[$0]++ { print $0 }' | sort -n | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+	[ -n "${NMFH_ACTIVE_USERS}" ] || NMFH_ACTIVE_USERS="0"
+	NMFH_ACTIVE_USERS_LOADED=1
+}
+
 NMFH_PKG_CACHE=""
 NMFH_PKG_CACHE_LOADED=0
 
@@ -302,14 +337,29 @@ nmfh_load_pkg_cache() {
 		return 1
 	fi
 
-  max_wait=30
+	nmfh_load_active_users
+	max_wait=30
   # for webui call
 	[ "${NMFH_MANUAL_RUN}" = "1" ] && max_wait=3
 
-  wait_sec=0
-  while [ "${wait_sec}" -lt "${max_wait}" ]; do
-		NMFH_PKG_CACHE=$(cmd package list packages -U 2> /dev/null)
-		[ -z "${NMFH_PKG_CACHE}" ] && NMFH_PKG_CACHE=$(pm list packages -U 2> /dev/null)
+	wait_sec=0
+	while [ "${wait_sec}" -lt "${max_wait}" ]; do
+		if [ "${config_include_secondary_users}" = "1" ]; then
+			_cache=""
+			for _u in ${NMFH_ACTIVE_USERS}; do
+				_out=$(cmd package list packages --user "${_u}" -U 2> /dev/null)
+				[ -z "${_out}" ] && _out=$(pm list packages --user "${_u}" -U 2> /dev/null)
+				if [ -z "${_out}" ] && [ "${_u}" = "0" ]; then
+					_out=$(cmd package list packages -U 2> /dev/null)
+					[ -z "${_out}" ] && _out=$(pm list packages -U 2> /dev/null)
+				fi
+				[ -n "${_out}" ] && _cache="${_cache}${_cache:+${NMFH_NL}}${_out}"
+			done
+			NMFH_PKG_CACHE="${_cache}"
+		else
+			NMFH_PKG_CACHE=$(cmd package list packages -U 2> /dev/null)
+			[ -z "${NMFH_PKG_CACHE}" ] && NMFH_PKG_CACHE=$(pm list packages -U 2> /dev/null)
+		fi
 		if [ -n "${NMFH_PKG_CACHE}" ]; then
 			NMFH_PKG_CACHE_LOADED=1
 			return 0
@@ -319,8 +369,21 @@ nmfh_load_pkg_cache() {
 	done
 
 	# fallback to read /data/system/packages.list if pm is unavailable
-  if [ -r "/data/system/packages.list" ]; then
+	if [ -r "/data/system/packages.list" ]; then
 		NMFH_PKG_CACHE=$(awk '{print "package:"$1" uid:"$2}' /data/system/packages.list 2> /dev/null)
+		if [ "${config_include_secondary_users}" = "1" ] && [ -n "${NMFH_PKG_CACHE}" ]; then
+			for _u in ${NMFH_ACTIVE_USERS}; do
+				[ "${_u}" = "0" ] && continue
+				[ -d "/data/user/${_u}" ] || continue
+				_extra=$(awk -v u="${_u}" '{
+					pkg = $1; aid = $2 + 0
+					if (aid >= 10000 && aid <= 19999) {
+						print "package:" pkg " uid:" (u * 100000 + aid)
+					}
+				}' /data/system/packages.list 2> /dev/null)
+				[ -n "${_extra}" ] && NMFH_PKG_CACHE="${NMFH_PKG_CACHE}${NMFH_NL}${_extra}"
+			done
+		fi
 		if [ -n "${NMFH_PKG_CACHE}" ]; then
 			NMFH_PKG_CACHE_LOADED=1
 			return 0
@@ -369,8 +432,17 @@ nmfh_resolve_pkg_uids() {
 	pkg=$1
 	nmfh_load_pkg_cache || return 1
 	escaped=$(printf '%s' "${pkg}" | sed 's/\./\\./g')
-	uids=$(printf '%s\n' "${NMFH_PKG_CACHE}" | sed -n "s/^package:${escaped} uid:\([0-9,][0-9,]*\).*/\1/p" | tr ',' ' ' | tr '\n' ' ')
-	uids=$(printf '%s' "${uids}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+	uids=$(printf '%s\n' "${NMFH_PKG_CACHE}" \
+		| sed -n "s/^package:${escaped} uid:\([0-9,][0-9,]*\).*/\1/p" \
+		| tr ',' '\n' \
+		| awk '
+			/^[0-9]+$/ {
+				u = $0 + 0
+				if (!seen[u]++) {
+					printf "%s%d", (n++ ? " " : ""), u
+				}
+			}
+		')
 	[ -n "${uids}" ] || return 1
 	printf '%s' "${uids}"
 }
@@ -380,20 +452,26 @@ NMFH_SCOPE_CACHE_KEY=""
 NMFH_SCOPE_CACHE_RULES=""
 
 # Resolve a group's scope into minimal non-overlapping nm rule specs:
-#   blacklist_mode != 0 -> Blacklist mode: USER_APP_UID_RANGE minus uid_list
+#   blacklist_mode != 0 -> Blacklist mode: active user app ranges minus uid_list
 #   blacklist_mode == 0 -> Whitelist mode: merged intervals from uid_list
 # Output lines stored in NMFH_SCOPE_CACHE_RULES:
 #   range <lo>-<hi> <excl_or_->
 #   uid <uid> -
 nmfh_build_scope_rules() {
 	bl_mode=$1
-	b_list=$2
+	b_list=${2:-}
 	NMFH_SCOPE_CACHE_RULES=""
+
+	nmfh_load_active_users
 
 	raw_uids=$(printf '%s' "${b_list}" | tr ',' ' ' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 
 	if [ "${bl_mode}" != "0" ] && [ -z "${raw_uids}" ]; then
-		NMFH_SCOPE_CACHE_RULES="range ${USER_APP_UID_RANGE} -"
+		for _u in ${NMFH_ACTIVE_USERS}; do
+			_ulo=$((_u * 100000 + 10000))
+			_uhi=$((_u * 100000 + 19999))
+			NMFH_SCOPE_CACHE_RULES="${NMFH_SCOPE_CACHE_RULES}${NMFH_SCOPE_CACHE_RULES:+${NMFH_NL}}range ${_ulo}-${_uhi} -"
+		done
 		return 0
 	fi
 
@@ -410,8 +488,7 @@ nmfh_build_scope_rules() {
 					nmfh_log "SKIP invalid UID range: ${token}"
 					continue
 				fi
-				intervals="${intervals}${NMFH_RANGE_LO} ${NMFH_RANGE_HI}
-"
+				intervals="${intervals}${NMFH_RANGE_LO} ${NMFH_RANGE_HI}${NMFH_NL}"
 				;;
 			*)
 				if nmfh_is_pkg_name "${token}"; then
@@ -422,8 +499,7 @@ nmfh_build_scope_rules() {
 						continue
 					fi
 					for ruid in ${resolved}; do
-						intervals="${intervals}${ruid} ${ruid}
-"
+						intervals="${intervals}${ruid} ${ruid}${NMFH_NL}"
 					done
 					continue
 				fi
@@ -434,8 +510,7 @@ nmfh_build_scope_rules() {
 						continue
 						;;
 				esac
-				intervals="${intervals}${token} ${token}
-"
+				intervals="${intervals}${token} ${token}${NMFH_NL}"
 				;;
 		esac
 	done
@@ -443,49 +518,69 @@ nmfh_build_scope_rules() {
 
 	if [ -z "${intervals}" ]; then
 		if [ "${bl_mode}" != "0" ]; then
-			NMFH_SCOPE_CACHE_RULES="range ${USER_APP_UID_RANGE} -"
+			for _u in ${NMFH_ACTIVE_USERS}; do
+				_ulo=$((_u * 100000 + 10000))
+				_uhi=$((_u * 100000 + 19999))
+				NMFH_SCOPE_CACHE_RULES="${NMFH_SCOPE_CACHE_RULES}${NMFH_SCOPE_CACHE_RULES:+${NMFH_NL}}range ${_ulo}-${_uhi} -"
+			done
 		fi
 		return 0
 	fi
 
-	NMFH_SCOPE_CACHE_RULES=$(printf '%s' "${intervals}" | sort -n -k1,1 -k2,2 | awk -v bl="${bl_mode}" -v blo="${USER_APP_UID_RANGE%-*}" -v bhi="${USER_APP_UID_RANGE#*-}" '
-		BEGIN { blo += 0; bhi += 0 }
-		NF == 2 {
-			a = $1 + 0; b = $2 + 0
-			if (bl != "0") {
-				if (b < blo || a > bhi) next
-				if (a < blo) a = blo
-				if (b > bhi) b = bhi
+	if [ "${bl_mode}" = "0" ]; then
+		NMFH_SCOPE_CACHE_RULES=$(printf '%s' "${intervals}" | sort -n -k1,1 -k2,2 | awk '
+			NF == 2 {
+				a = $1 + 0; b = $2 + 0
+				if (m == 0 || a > mhi[m] + 1) { m++; mlo[m] = a; mhi[m] = b }
+				else if (b > mhi[m]) mhi[m] = b
 			}
-			if (m == 0 || a > mhi[m] + 1) { m++; mlo[m] = a; mhi[m] = b }
-			else if (b > mhi[m]) mhi[m] = b
-		}
-		END {
-			if (bl == "0") {
+			END {
 				for (i = 1; i <= m; i++)
 					if (mlo[i] == mhi[i]) printf "uid %d -\n", mlo[i]
 					else printf "range %d-%d -\n", mlo[i], mhi[i]
-				exit
 			}
-			cur = blo
-			for (i = 1; i <= m; i++) {
-				if (mlo[i] > cur) { k++; ilo[k] = cur; ihi[k] = mlo[i] - 1 }
-				cur = mhi[i] + 1
+		')
+		return 0
+	fi
+
+	# subtract excluded intervals per active user app range to skip system UIDs
+	_sorted_intervals=$(printf '%s' "${intervals}" | sort -n -k1,1 -k2,2)
+	for _u in ${NMFH_ACTIVE_USERS}; do
+		_ulo=$((_u * 100000 + 10000))
+		_uhi=$((_u * 100000 + 19999))
+		_urules=$(printf '%s\n' "${_sorted_intervals}" | awk -v blo="${_ulo}" -v bhi="${_uhi}" '
+			BEGIN { blo += 0; bhi += 0 }
+			NF == 2 {
+				a = $1 + 0; b = $2 + 0
+				if (b < blo || a > bhi) next
+				if (a < blo) a = blo
+				if (b > bhi) b = bhi
+				if (m == 0 || a > mhi[m] + 1) { m++; mlo[m] = a; mhi[m] = b }
+				else if (b > mhi[m]) mhi[m] = b
 			}
-			if (cur <= bhi) { k++; ilo[k] = cur; ihi[k] = bhi }
-			for (i = 1; i <= k; i++) {
-				if (i + 1 <= k) { printf "range %d-%d %d-%d\n", ilo[i], ihi[i + 1], ihi[i] + 1, ilo[i + 1] - 1; i++ }
-				else if (ilo[i] == ihi[i]) printf "uid %d -\n", ilo[i]
-				else printf "range %d-%d -\n", ilo[i], ihi[i]
+			END {
+				cur = blo
+				for (i = 1; i <= m; i++) {
+					if (mlo[i] > cur) { k++; ilo[k] = cur; ihi[k] = mlo[i] - 1 }
+					cur = mhi[i] + 1
+				}
+				if (cur <= bhi) { k++; ilo[k] = cur; ihi[k] = bhi }
+				for (i = 1; i <= k; i++) {
+					if (i + 1 <= k) { printf "range %d-%d %d-%d\n", ilo[i], ihi[i + 1], ihi[i] + 1, ilo[i + 1] - 1; i++ }
+					else if (ilo[i] == ihi[i]) printf "uid %d -\n", ilo[i]
+					else printf "range %d-%d -\n", ilo[i], ihi[i]
+				}
 			}
-		}
-	')
+		')
+		[ -n "${_urules}" ] && NMFH_SCOPE_CACHE_RULES="${NMFH_SCOPE_CACHE_RULES}${NMFH_SCOPE_CACHE_RULES:+${NMFH_NL}}${_urules}"
+	done
 }
 
 nmfh_ensure_scope_cache() {
-	scope_key="$1|$2"
+	nmfh_load_active_users
+	scope_key="${1:-}|${2:-}|${config_include_secondary_users:-0}|${NMFH_ACTIVE_USERS}"
 	if [ "${scope_key}" != "${NMFH_SCOPE_CACHE_KEY}" ]; then
-		nmfh_build_scope_rules "$1" "$2"
+		nmfh_build_scope_rules "${1:-}" "${2:-}"
 		NMFH_SCOPE_CACHE_KEY="${scope_key}"
 	fi
 }
@@ -1166,10 +1261,32 @@ nmfh_apply_whiteout_line() {
 		done
 	fi
 
-	[ -z "${uid_spec}" ] && uid_spec="${USER_APP_UID_RANGE}"
-
 	uid_targets=""
-	if nmfh_is_pkg_name "${uid_spec}"; then
+	if [ -z "${uid_spec}" ]; then
+		nmfh_load_active_users
+		_sd_user=""
+		case "${vpath}" in
+			/storage/emulated/[0-9]*)
+				_sd_rem=${vpath#/storage/emulated/}
+				_sd_cand=${_sd_rem%%/*}
+				case "${_sd_cand}" in
+					'' | *[!0-9]*) ;;
+					*) _sd_user="${_sd_cand}" ;;
+				esac
+				;;
+		esac
+		if [ -n "${_sd_user}" ]; then
+			_ulo=$((_sd_user * 100000 + 10000))
+			_uhi=$((_sd_user * 100000 + 19999))
+			uid_targets="${_ulo}-${_uhi}"
+		else
+			for _u in ${NMFH_ACTIVE_USERS}; do
+				_ulo=$((_u * 100000 + 10000))
+				_uhi=$((_u * 100000 + 19999))
+				uid_targets="${uid_targets}${uid_targets:+ }${_ulo}-${_uhi}"
+			done
+		fi
+	elif nmfh_is_pkg_name "${uid_spec}"; then
 		nmfh_load_pkg_cache
 		resolved=$(nmfh_resolve_pkg_uids "${uid_spec}")
 		if [ -z "${resolved}" ]; then

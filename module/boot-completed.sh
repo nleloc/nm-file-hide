@@ -44,6 +44,9 @@ else
 	nmfh_revert_converted_mounts
 fi
 
+# resolve active Android users (0 only unless config_include_secondary_users=1)
+nmfh_load_active_users
+
 # Preload package->UID cache once if any scope uses package names
 need_pkg_cache=0
 case "${config_scope_uids}" in
@@ -198,7 +201,7 @@ need_sdcard=0
 if [ "${config_hide_custom_recovery}" = "1" ]; then
 	need_sdcard=1
 elif [ -f "${PERSISTENT_DIR}/custom_whiteout.txt" ] \
-	&& grep -qE '^[^#]*(/storage/emulated/0|/sdcard)' "${PERSISTENT_DIR}/custom_whiteout.txt" 2> /dev/null; then
+	&& grep -qE '^[^#]*(/storage/emulated/[0-9]+|/sdcard)' "${PERSISTENT_DIR}/custom_whiteout.txt" 2> /dev/null; then
 	need_sdcard=1
 fi
 

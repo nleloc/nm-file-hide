@@ -133,6 +133,17 @@
 								</div>
 							</div>
 
+							<div class="list-item is-clickable ripple-host" data-switch="include_secondary_users">
+								<div class="list-item-body">
+									<span class="list-item-title">Include secondary users</span>
+									<span class="list-item-sub">Also apply rules for apps in work profiles, cloned apps, etc</span>
+								</div>
+								<label class="m3-switch" aria-label="Include secondary users">
+									<input type="checkbox" id="include_secondary_users" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
+
 							<div class="list-item is-clickable ripple-host" data-switch="hide_suspicious_mounts">
 								<div class="list-item-body">
 									<span class="list-item-title">Hide suspicious mounts</span>
@@ -294,7 +305,7 @@
 									autocapitalize="off"
 									spellcheck="false"
 								></textarea>
-								<span class="field-hint">&lt;path&gt; (quote if spaces) [pkg | uid | start-end | all] [!exclusion]<br />(default: 10000-19999)</span>
+								<span class="field-hint">&lt;path&gt; (quote if spaces) [pkg | uid | start-end | all] [!exclusion]<br />(default: active user app ranges)</span>
 								<div class="btn-row">
 									<button type="button" class="m3-btn m3-btn--tonal ripple-host" id="custom_rules_save_btn">Save list</button>
 								</div>

@@ -11,6 +11,7 @@ const PKG_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/
 const DEFAULT_CONFIG = {
 	config_blacklist_mode: '1',
 	config_scope_uids: '',
+	config_include_secondary_users: '0',
 	config_hide_suspicious_mounts: '0',
 	config_paths_hiding__data_local_tmp: '0',
 	config_hide_custom_recovery: '0',
@@ -39,6 +40,7 @@ const SCOPE_GROUPS = [
 
 const TOGGLE_IDS = [
 	'blacklist_mode',
+	'include_secondary_users',
 	'hide_suspicious_mounts',
 	'hide_custom_recovery',
 	'paths_hiding__data_local_tmp',
@@ -284,9 +286,37 @@ async function loadInstalledApps() {
 	if (installedAppsCache) return installedAppsCache
 	if (appsLoadingPromise) return appsLoadingPromise
 
+	const includeSecondary = configState.config_include_secondary_users === '1'
+
 	appsLoadingPromise = (async () => {
 		try {
-			const apps = []
+			const byPkg = new Map()
+			const nextUidLabelMap = new Map()
+			const addEntry = (packageName, appLabel, uid) => {
+				if (!packageName || Number.isNaN(uid)) return
+				const userId = Math.floor(uid / 100000)
+				const existing = byPkg.get(packageName)
+				const resolvedLabel =
+					existing && existing.appLabel !== packageName ? existing.appLabel : appLabel || packageName
+				if (existing) {
+					if (appLabel && appLabel !== packageName && existing.appLabel === packageName) {
+						existing.appLabel = appLabel
+					}
+					if (!existing.uids.includes(uid)) existing.uids.push(uid)
+				} else {
+					byPkg.set(packageName, {
+						uid,
+						uids: [uid],
+						packageName,
+						appLabel: resolvedLabel,
+					})
+				}
+				const badgeLabel = userId > 0 ? `${resolvedLabel} (U${userId})` : resolvedLabel
+				if (!nextUidLabelMap.has(uid)) {
+					nextUidLabelMap.set(uid, badgeLabel)
+				}
+			}
+
 			try {
 				const pkgs = await listPackages('user')
 				if (Array.isArray(pkgs) && pkgs.length > 0) {
@@ -297,11 +327,7 @@ async function loadInstalledApps() {
 							if (!info || !info.packageName) continue
 							const uid = Number(info.uid)
 							if (!Number.isNaN(uid)) {
-								apps.push({
-									uid,
-									packageName: info.packageName,
-									appLabel: info.appLabel || info.packageName,
-								})
+								addEntry(info.packageName, info.appLabel || info.packageName, uid)
 							}
 						}
 					} catch {
@@ -312,31 +338,70 @@ async function loadInstalledApps() {
 				// fallback below
 			}
 
-			if (apps.length === 0) {
+			if (byPkg.size === 0) {
 				const res = await exec('cmd package list packages -3 -U 2>/dev/null || pm list packages -3 -U 2>/dev/null')
 				if (res.errno === 0 && res.stdout) {
 					for (const line of res.stdout.split(/\r?\n/)) {
-						const match = line.match(/^package:(\S+)\s+uid:(\d+)/)
+						const match = line.match(/^package:(\S+)\s+uid:([\d,]+)/)
 						if (match) {
-							apps.push({
-								packageName: match[1],
-								appLabel: match[1],
-								uid: Number(match[2]),
-							})
+							for (const uStr of match[2].split(',')) {
+								const uid = Number(uStr)
+								if (!Number.isNaN(uid)) {
+									addEntry(match[1], match[1], uid)
+								}
+							}
 						}
 					}
 				}
 			}
 
-			apps.sort((a, b) => a.appLabel.localeCompare(b.appLabel))
-			uidLabelMap = new Map()
-			for (const app of apps) {
-				if (!uidLabelMap.has(app.uid)) {
-					uidLabelMap.set(app.uid, app.appLabel)
+			if (includeSecondary) {
+				const usersRes = await exec('cmd user list 2>/dev/null || pm list users 2>/dev/null')
+				const secondaryUsers = []
+				if (usersRes.errno === 0 && usersRes.stdout) {
+					const seenU = new Set()
+					for (const line of usersRes.stdout.split(/\r?\n/)) {
+						const m = line.match(/UserInfo\{(\d+):/)
+						if (m) {
+							const u = Number(m[1])
+							if (u > 0 && !seenU.has(u)) {
+								seenU.add(u)
+								secondaryUsers.push(u)
+							}
+						}
+					}
+				}
+				if (secondaryUsers.length > 0) {
+					const uList = secondaryUsers.join(' ')
+					const secRes = await exec(
+						`for u in ${uList}; do cmd package list packages --user "$u" -3 -U 2>/dev/null || pm list packages --user "$u" -3 -U 2>/dev/null; done; true`,
+					)
+					if (secRes.errno === 0 && secRes.stdout) {
+						for (const line of secRes.stdout.split(/\r?\n/)) {
+							const match = line.match(/^package:(\S+)\s+uid:([\d,]+)/)
+							if (match) {
+								for (const uStr of match[2].split(',')) {
+									const uid = Number(uStr)
+									if (!Number.isNaN(uid)) {
+										addEntry(match[1], match[1], uid)
+									}
+								}
+							}
+						}
+					}
 				}
 			}
 
-			if (apps.length > 0) {
+			const apps = Array.from(byPkg.values())
+			for (const app of apps) {
+				app.uids.sort((a, b) => a - b)
+				app.uid = app.uids[0]
+			}
+			apps.sort((a, b) => a.appLabel.localeCompare(b.appLabel))
+			uidLabelMap = nextUidLabelMap
+
+			// only cache if include_secondary_users did not change mid-flight
+			if (apps.length > 0 && (configState.config_include_secondary_users === '1') === includeSecondary) {
 				installedAppsCache = apps
 			}
 			return apps
@@ -729,12 +794,24 @@ function validateTargetSpecList(raw) {
 }
 
 async function loadConfigIntoUI() {
+	const prevSecondary = configState.config_include_secondary_users
 	await exec(`MODDIR=${MODDIR} . ${MODDIR}/utils.sh && nmfh_ensure_config`)
 	const result = await exec(`cat ${PERSISTENT_DIR}/config.sh`)
 	if (result.errno !== 0) {
 		configState = { ...DEFAULT_CONFIG }
 	} else {
 		configState = parseConfigOutput(result.stdout)
+	}
+	if (configState.config_include_secondary_users !== prevSecondary) {
+		installedAppsCache = null
+		if (
+			configState.config_include_secondary_users === '1' &&
+			[...whiteoutRules, ...redirectRules].some((r) => typeof r.uid === 'number' && r.uid === r.uid_end && r.uid >= 100000)
+		) {
+			loadInstalledApps()
+				.then(() => renderActiveRules())
+				.catch(() => {})
+		}
 	}
 
 	const scopeSwitchIds = new Set(SCOPE_GROUPS.map((g) => g.switchId))
@@ -785,6 +862,10 @@ function setupToggleListeners() {
 		input.addEventListener('change', () => {
 			const enabled = input.checked
 			updateConfig(`config_${switchId}`, enabled ? 1 : 0)
+
+			if (switchId === 'include_secondary_users') {
+				installedAppsCache = null
+			}
 
 			const group = SCOPE_GROUPS.find((g) => g.switchId === switchId)
 			if (group) updateScopeGroupUI(group, enabled)
@@ -862,7 +943,11 @@ function setupAppPicker() {
 	function renderApps(apps, query = '') {
 		const q = query.trim().toLowerCase()
 		const filtered = apps.filter(
-			(a) => !q || a.appLabel.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q) || String(a.uid).includes(q),
+			(a) =>
+				!q ||
+				a.appLabel.toLowerCase().includes(q) ||
+				a.packageName.toLowerCase().includes(q) ||
+				(a.uids || [a.uid]).some((u) => String(u).includes(q)),
 		)
 
 		listEl.replaceChildren()
@@ -896,7 +981,11 @@ function setupAppPicker() {
 
 			const pkgEl = document.createElement('span')
 			pkgEl.className = 'app-picker-pkg'
-			pkgEl.textContent = `${app.packageName} • UID ${app.uid}`
+			const uidList = (app.uids || [app.uid]).map((u) => {
+				const userId = Math.floor(u / 100000)
+				return userId > 0 ? `${u} (U${userId})` : String(u)
+			})
+			pkgEl.textContent = `${app.packageName} • UID ${uidList.join(', ')}`
 
 			info.appendChild(nameEl)
 			info.appendChild(pkgEl)
@@ -971,6 +1060,7 @@ function setupAppPicker() {
 }
 
 async function resetOptionsConfig() {
+	installedAppsCache = null
 	const logsInput = document.getElementById('nmfh_logs')
 	const prevLogs = logsInput
 		? logsInput.checked

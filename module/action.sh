@@ -27,8 +27,13 @@ else
 	echo "- Status: ❌ Inactive (${nm_ver:+v${nm_ver}, requires v22+}${nm_ver:-NoMount not loaded})"
 fi
 
+nmfh_load_active_users
+_scope_users=""
+if [ "${config_include_secondary_users}" = "1" ]; then
+	_scope_users=" (users: ${NMFH_ACTIVE_USERS})"
+fi
 if [ "${config_blacklist_mode:-1}" != "0" ]; then
-	echo "- Scope: Blacklist (${USER_APP_UID_RANGE})${config_scope_uids:+ excluding ${config_scope_uids}}"
+	echo "- Scope: Blacklist (${USER_APP_UID_RANGE})${_scope_users}${config_scope_uids:+ excluding ${config_scope_uids}}"
 else
-	echo "- Scope: Whitelist (${config_scope_uids:-none})"
+	echo "- Scope: Whitelist (${config_scope_uids:-none})${_scope_users}"
 fi

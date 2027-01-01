@@ -3,6 +3,8 @@
 # 0 = apply only to package names / UIDs / ranges listed in config_scope_uids
 config_blacklist_mode=1
 config_scope_uids=''
+# 0 = primary user (0) only, 1 = all user
+config_include_secondary_users=0
 # global, applies to all processes
 config_hide_suspicious_mounts=0
 
