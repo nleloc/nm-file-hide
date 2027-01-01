@@ -9,15 +9,13 @@ const RULES_BATCH_SIZE = 30
 const PKG_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/
 
 const DEFAULT_CONFIG = {
-	config_paths_hiding_blacklist_mode: '1',
-	config_paths_hiding_uids: '',
+	config_blacklist_mode: '1',
+	config_scope_uids: '',
+	config_hide_suspicious_mounts: '0',
 	config_paths_hiding__data_local_tmp: '0',
 	config_paths_hiding__non_standard_sdcard: '0',
 	config_paths_hiding__non_standard_sdcard_android: '0',
 	config_hide_custom_recovery: '0',
-	config_hide_suspicious_mounts: '0',
-	config_custom_rom_blacklist_mode: '1',
-	config_custom_rom_uids: '',
 	config_hide_custom_rom_paths: '0',
 	config_hide_custom_rom_paths_2: '0',
 	config_hide_addon_d: '0',
@@ -31,32 +29,23 @@ const DEFAULT_CONFIG = {
 
 const SCOPE_GROUPS = [
 	{
-		switchId: 'paths_hiding_blacklist_mode',
-		uidConfigKey: 'config_paths_hiding_uids',
-		rowId: 'paths-hiding-uid-row',
-		subId: 'paths-hiding-scope-sub',
-		fieldId: 'paths_hiding_uids_field',
-		pickBtnId: 'pick_paths_apps_btn',
-		saveBtnId: 'save_paths_hiding_uids_btn',
-	},
-	{
-		switchId: 'custom_rom_blacklist_mode',
-		uidConfigKey: 'config_custom_rom_uids',
-		rowId: 'custom-rom-uid-row',
-		subId: 'custom-rom-scope-sub',
-		fieldId: 'custom_rom_uids_field',
-		pickBtnId: 'pick_rom_apps_btn',
-		saveBtnId: 'save_custom_rom_uids_btn',
+		switchId: 'blacklist_mode',
+		uidConfigKey: 'config_scope_uids',
+		rowId: 'scope-uid-row',
+		subId: 'scope-sub',
+		fieldId: 'scope_uids_field',
+		pickBtnId: 'pick_scope_apps_btn',
+		saveBtnId: 'save_scope_uids_btn',
 	},
 ]
 
 const TOGGLE_IDS = [
-	'paths_hiding_blacklist_mode',
+	'blacklist_mode',
+	'hide_suspicious_mounts',
 	'hide_custom_recovery',
 	'paths_hiding__non_standard_sdcard',
 	'paths_hiding__non_standard_sdcard_android',
 	'paths_hiding__data_local_tmp',
-	'custom_rom_blacklist_mode',
 	'hide_custom_rom_paths',
 	'hide_custom_rom_paths_2',
 	'hide_addon_d',
@@ -66,7 +55,6 @@ const TOGGLE_IDS = [
 	'rom_props',
 	'pif_props',
 	'nmfh_logs',
-	'hide_suspicious_mounts',
 ]
 
 // shared runtime state

@@ -46,7 +46,7 @@ fi
 
 # Preload package->UID cache once if any scope uses package names
 need_pkg_cache=0
-case "${config_paths_hiding_uids}${config_custom_rom_uids}" in
+case "${config_scope_uids}" in
 	*.*) need_pkg_cache=1 ;;
 esac
 if [ "${need_pkg_cache}" = "0" ] && [ -f "${PERSISTENT_DIR}/custom_whiteout.txt" ]; then
@@ -62,17 +62,21 @@ for p in /system /system_ext /vendor /product /odm; do
 	[ -d "${p}" ] && PART_ROOTS="${PART_ROOTS} ${p}"
 done
 
-### Custom ROM hiding
-
 # pre-warm scope cache in parent shell so pipe subshells inherit it without re-running sort/awk
 if [ "${config_hide_addon_d}" = "1" ] \
 	|| [ "${config_hide_custom_rom_paths}" = "1" ] \
 	|| [ "${config_hide_custom_rom_paths_2}" = "1" ] \
 	|| [ "${config_spoof_libstagefright}" = "1" ] \
 	|| [ "${config_hide_lineage_strings}" = "1" ] \
-	|| [ "${config_hide_lineage_rc}" = "1" ]; then
-	nmfh_prepare_custom_rom_scope
+	|| [ "${config_hide_lineage_rc}" = "1" ] \
+	|| [ "${config_hide_custom_recovery}" = "1" ] \
+	|| [ "${config_paths_hiding__non_standard_sdcard}" = "1" ] \
+	|| [ "${config_paths_hiding__non_standard_sdcard_android}" = "1" ] \
+	|| [ "${config_paths_hiding__data_local_tmp}" = "1" ]; then
+	nmfh_ensure_scope_cache "${config_blacklist_mode:-1}" "${config_scope_uids}"
 fi
+
+### Custom ROM hiding
 
 # Hide /system/addon.d Path
 if [ "${config_hide_addon_d}" = "1" ] && [ -e "/system/addon.d" ]; then

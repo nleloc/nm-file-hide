@@ -27,14 +27,8 @@ else
 	echo "- Status: ❌ Inactive (${nm_ver:+v${nm_ver}, requires v22+}${nm_ver:-NoMount not loaded})"
 fi
 
-if [ "${config_paths_hiding_blacklist_mode:-1}" != "0" ]; then
-  echo "- Paths Hiding Scope: Blacklist (${USER_APP_UID_RANGE})${config_paths_hiding_uids:+ excluding ${config_paths_hiding_uids}}"
+if [ "${config_blacklist_mode:-1}" != "0" ]; then
+	echo "- Scope: Blacklist (${USER_APP_UID_RANGE})${config_scope_uids:+ excluding ${config_scope_uids}}"
 else
-  echo "- Paths Hiding Scope: Whitelist (${config_paths_hiding_uids:-none})"
-fi
-
-if [ "${config_custom_rom_blacklist_mode:-1}" != "0" ]; then
-	echo "- Custom ROM Scope: Blacklist (${USER_APP_UID_RANGE})${config_custom_rom_uids:+ excluding ${config_custom_rom_uids}}"
-else
-	echo "- Custom ROM Scope: Whitelist (${config_custom_rom_uids:-none})"
+	echo "- Scope: Whitelist (${config_scope_uids:-none})"
 fi

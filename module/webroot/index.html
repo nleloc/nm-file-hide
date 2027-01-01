@@ -103,46 +103,53 @@
 			<!-- OPTIONS tab -->
 			<section class="page-view" id="page-toggles" data-active="false">
 				<div class="body-scroll">
+					<!-- General -->
 					<div class="box control-panel">
-						<h3>Paths hiding</h3>
+						<h3>General</h3>
 						<div class="box-content">
-							<div class="list-item is-clickable ripple-host" data-switch="paths_hiding_blacklist_mode">
+							<div class="list-item is-clickable ripple-host" data-switch="blacklist_mode">
 								<div class="list-item-body">
 									<span class="list-item-title">Enable blacklist mode</span>
-									<span class="list-item-sub" id="paths-hiding-scope-sub">Working as Blacklist mode, rules apply to all user apps, excluding apps below</span>
+									<span class="list-item-sub" id="scope-sub">Working as Blacklist mode, rules apply to all user apps, excluding apps below</span>
 								</div>
-								<label class="m3-switch" aria-label="Enable blacklist mode for Paths Hiding">
-									<input type="checkbox" id="paths_hiding_blacklist_mode" />
+								<label class="m3-switch" aria-label="Enable blacklist mode">
+									<input type="checkbox" id="blacklist_mode" />
 									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
 								</label>
 							</div>
 
-							<div class="list-item field-item" id="paths-hiding-uid-row">
+							<div class="list-item field-item" id="scope-uid-row">
 								<textarea
 									class="m3-textarea m3-textarea--scope"
-									id="paths_hiding_uids_field"
+									id="scope_uids_field"
 									rows="3"
 									placeholder="Excluded apps' package name / UIDs / ranges"
 									autocapitalize="off"
 									spellcheck="false"
 								></textarea>
 								<div class="btn-row">
-									<button type="button" class="m3-btn m3-btn--tonal ripple-host" id="pick_paths_apps_btn">Pick apps</button>
-									<button type="button" class="m3-btn m3-btn--filled ripple-host" id="save_paths_hiding_uids_btn">Save</button>
+									<button type="button" class="m3-btn m3-btn--tonal ripple-host" id="pick_scope_apps_btn">Pick apps</button>
+									<button type="button" class="m3-btn m3-btn--filled ripple-host" id="save_scope_uids_btn">Save</button>
 								</div>
 							</div>
 
 							<div class="list-item is-clickable ripple-host" data-switch="hide_suspicious_mounts">
 								<div class="list-item-body">
 									<span class="list-item-title">Hide suspicious mounts</span>
-									<span class="list-item-sub">Unmount root-marked bind mounts (/adb/, magisk, ksu, apatch, zygisk, riru) and recreate them as NoMount rules</span>
+									<span class="list-item-sub">[Global] Convert root-marked bind mounts (Magisk, KSU, APatch…) into NoMount rules</span>
 								</div>
 								<label class="m3-switch" aria-label="Hide suspicious mounts">
 									<input type="checkbox" id="hide_suspicious_mounts" />
 									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
 								</label>
 							</div>
+						</div>
+					</div>
 
+					<!-- Paths Hiding -->
+					<div class="box control-panel">
+						<h3>Paths hiding</h3>
+						<div class="box-content">
 							<div class="list-item is-clickable ripple-host" data-switch="hide_custom_recovery">
 								<div class="list-item-body">
 									<span class="list-item-title">Hide custom recovery</span>
@@ -193,32 +200,6 @@
 					<div class="box control-panel">
 						<h3>Custom ROM traces</h3>
 						<div class="box-content">
-							<div class="list-item is-clickable ripple-host" data-switch="custom_rom_blacklist_mode">
-								<div class="list-item-body">
-									<span class="list-item-title">Enable blacklist mode</span>
-									<span class="list-item-sub" id="custom-rom-scope-sub">Working as Blacklist mode, rules apply to all user apps, excluding apps below</span>
-								</div>
-								<label class="m3-switch" aria-label="Enable blacklist mode for Custom ROM">
-									<input type="checkbox" id="custom_rom_blacklist_mode" />
-									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
-								</label>
-							</div>
-
-							<div class="list-item field-item" id="custom-rom-uid-row">
-								<textarea
-									class="m3-textarea m3-textarea--scope"
-									id="custom_rom_uids_field"
-									rows="3"
-									placeholder="Excluded apps' package name / UIDs / ranges"
-									autocapitalize="off"
-									spellcheck="false"
-								></textarea>
-								<div class="btn-row">
-									<button type="button" class="m3-btn m3-btn--tonal ripple-host" id="pick_rom_apps_btn">Pick apps</button>
-									<button type="button" class="m3-btn m3-btn--filled ripple-host" id="save_custom_rom_uids_btn">Save</button>
-								</div>
-							</div>
-
 							<div class="list-item is-clickable ripple-host" data-switch="hide_custom_rom_paths">
 								<div class="list-item-body">
 									<span class="list-item-title">Hide custom ROM paths</span>
@@ -287,7 +268,7 @@
 							<div class="list-item is-clickable ripple-host" data-switch="rom_props">
 								<div class="list-item-body">
 									<span class="list-item-title">Remove custom ROM props</span>
-									<span class="list-item-sub">Delete custom ROM props</span>
+									<span class="list-item-sub">[Global] Delete custom ROM props via resetprop</span>
 								</div>
 								<label class="m3-switch" aria-label="Remove custom ROM props">
 									<input type="checkbox" id="rom_props" />
@@ -298,7 +279,7 @@
 							<div class="list-item is-clickable ripple-host" data-switch="pif_props">
 								<div class="list-item-body">
 									<span class="list-item-title">Remove PIF props</span>
-									<span class="list-item-sub">Delete pihook, pixelprops, and spoof properties</span>
+									<span class="list-item-sub">[Global] Delete pihook, pixelprops, and spoof properties</span>
 								</div>
 								<label class="m3-switch" aria-label="Remove PIF props">
 									<input type="checkbox" id="pif_props" />
@@ -491,7 +472,7 @@
 							<input type="checkbox" id="reset-opt-config" checked />
 							<div class="app-picker-info">
 								<span class="app-picker-name">Options</span>
-								<span class="reset-option-sub">Restore default toggles and app scopes (keeps Logs setting)</span>
+								<span class="reset-option-sub">Restore default toggles and app scope (keeps Logs setting)</span>
 							</div>
 						</label>
 						<label class="app-picker-item">

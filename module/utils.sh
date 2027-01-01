@@ -49,6 +49,13 @@ nmfh_ensure_config() {
 	# merge missing keys from module config (keeps user values)
 	[ -f "${PERSISTENT_DIR}/config.sh" ] || return 0
 	[ -f "${MODDIR}/config.sh" ] || return 0
+
+	# drop legacy split-scope config cleanly
+	if grep -qE '^config_(paths_hiding|custom_rom)_(blacklist_mode|uids)=' "${PERSISTENT_DIR}/config.sh" 2>/dev/null; then
+		cp -f "${MODDIR}/config.sh" "${PERSISTENT_DIR}/config.sh"
+		return 0
+	fi
+
 	while IFS='=' read -r _k _v || [ -n "$_k" ]; do
 		_k=$(printf '%s' "$_k" | sed 's/^[[:space:]]*//')
 		case "$_k" in ''|'#'*) continue ;; esac
@@ -476,10 +483,6 @@ nmfh_ensure_scope_cache() {
 	fi
 }
 
-nmfh_prepare_custom_rom_scope() {
-	nmfh_ensure_scope_cache "${config_custom_rom_blacklist_mode:-1}" "${config_custom_rom_uids}"
-}
-
 # Apply a rule with a group's scope settings:
 #   blacklist_mode != 0 -> Blacklist mode (all user apps 10000-19999 except listed apps/UIDs)
 #   blacklist_mode == 0 -> Whitelist mode (only listed apps/UIDs)
@@ -520,11 +523,11 @@ nmfh_apply_scoped_rule() {
 }
 
 nmfh_apply_paths_hiding_rule() {
-	nmfh_apply_scoped_rule "${config_paths_hiding_blacklist_mode:-1}" "${config_paths_hiding_uids}" whiteout "$1"
+	nmfh_apply_scoped_rule "${config_blacklist_mode:-1}" "${config_scope_uids}" whiteout "$1"
 }
 
 nmfh_apply_custom_rom_rule() {
-	nmfh_apply_scoped_rule "${config_custom_rom_blacklist_mode:-1}" "${config_custom_rom_uids}" "$1" "$2" "$3"
+	nmfh_apply_scoped_rule "${config_blacklist_mode:-1}" "${config_scope_uids}" "$1" "$2" "$3"
 }
 
 # check whether any component of a path matches CUSTOM_ROM_NAMES (case-insensitive)
