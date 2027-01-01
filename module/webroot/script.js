@@ -828,7 +828,9 @@ async function loadCustomWhiteouts() {
 async function saveCustomWhiteouts(notify = false) {
 	const field = document.getElementById('custom_whiteout_text_field')
 	if (!field) return true
-	const normalized = (field.value || '').replace(/\r\n?/g, '\n').replace(/^([ \t]*)\/sdcard(?=\/|\s|$)/gm, '$1/storage/emulated/0')
+	const normalized = (field.value || '')
+		.replace(/\r\n?/g, '\n')
+		.replace(/^([ \t]*["']?)\/sdcard(?=\/|["'\s]|$)/gm, '$1/storage/emulated/0')
 	field.value = normalized
 
 	const writeCmd =

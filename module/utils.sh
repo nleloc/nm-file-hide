@@ -20,6 +20,8 @@ CONVERTED_MOUNTS_FILE="${PERSISTENT_DIR}/.converted_mounts"
 BOOT_ID_FILE="${PERSISTENT_DIR}/.boot_id"
 LOCK_DIR="${PERSISTENT_DIR}/.lock"
 USER_APP_UID_RANGE="10000-19999"
+NMFH_NL='
+'
 
 ## custom rom name
 # unique name (does not match the system's)
@@ -1039,31 +1041,106 @@ nmfh_revert_converted_mounts() {
 }
 
 
+# subtract "<lo> <hi>" exclusion intervals from [blo, bhi]
+nmfh_subtract_intervals() {
+	_blo=$1
+	_bhi=$2
+	_excls=$3
+	if [ -z "${_excls}" ]; then
+		if [ "${_blo}" = "${_bhi}" ]; then
+			printf 'uid %s -\n' "${_blo}"
+		else
+			printf 'range %s-%s -\n' "${_blo}" "${_bhi}"
+		fi
+		return 0
+	fi
+	printf '%s' "${_excls}" | sort -n -k1,1 -k2,2 | awk -v blo="${_blo}" -v bhi="${_bhi}" '
+		BEGIN { blo += 0; bhi += 0 }
+		NF == 2 {
+			a = $1 + 0; b = $2 + 0
+			if (b < blo || a > bhi) next
+			if (a < blo) a = blo
+			if (b > bhi) b = bhi
+			if (m == 0 || a > mhi[m] + 1) { m++; mlo[m] = a; mhi[m] = b }
+			else if (b > mhi[m]) mhi[m] = b
+		}
+		END {
+			cur = blo
+			for (i = 1; i <= m; i++) {
+				if (mlo[i] > cur) { k++; ilo[k] = cur; ihi[k] = mlo[i] - 1 }
+				cur = mhi[i] + 1
+			}
+			if (cur <= bhi) { k++; ilo[k] = cur; ihi[k] = bhi }
+			for (i = 1; i <= k; i++) {
+				if (i + 1 <= k) { printf "range %.0f-%.0f %.0f-%.0f\n", ilo[i], ihi[i + 1], ihi[i] + 1, ilo[i + 1] - 1; i++ }
+				else if (ilo[i] == ihi[i]) printf "uid %.0f -\n", ilo[i]
+				else printf "range %.0f-%.0f -\n", ilo[i], ihi[i]
+			}
+		}
+	'
+}
+
 # Parse and apply one line from custom_whiteout.txt
 # Format: <vpath> [pkg | uid | start-end | all] [!excl_pkg | !excl_uid | !start-end]
+# paths with spaces can be wrapped in "..." or '...'
 nmfh_apply_whiteout_line() {
 	line=$(printf '%s' "$1" | tr -d '\r')
-	trimmed=$(printf '%s' "${line}" | sed 's/^[[:space:]]*//; s/[[:space:]]#.*$//; s/[[:space:]]*$//')
+	trimmed=$(printf '%s' "${line}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 	case "${trimmed}" in
 		'' | \#*) return 0 ;;
 	esac
 
-	set -f
-	# shellcheck disable=SC2086
-	set -- ${trimmed}
-	set +f
+	vpath=""
+	rest=""
+	case "${trimmed}" in
+		\"*)
+			_after=${trimmed#\"}
+			case "${_after}" in
+				*\"*)
+					vpath=${_after%%\"*}
+					rest=${_after#*\"}
+					;;
+				*)
+					nmfh_log "SKIP custom whiteout unclosed quote: ${trimmed}"
+					return 0
+					;;
+			esac
+			;;
+		\'*)
+			_after=${trimmed#\'}
+			case "${_after}" in
+				*\'*)
+					vpath=${_after%%\'*}
+					rest=${_after#*\'}
+					;;
+				*)
+					nmfh_log "SKIP custom whiteout unclosed quote: ${trimmed}"
+					return 0
+					;;
+			esac
+			;;
+		*)
+			_nocom=$(printf '%s' "${trimmed}" | sed 's/[[:space:]]#.*$//; s/[[:space:]]*$//')
+			vpath=$(printf '%s' "${_nocom}" | awk '{ print $1 }')
+			rest=$(printf '%s' "${_nocom}" | sed 's/^[^[:space:]]*//')
+			;;
+	esac
 
-	vpath=$1
-	shift || return 0
+	rest=$(printf '%s' "${rest}" | sed 's/^[[:space:]]*//; s/^#.*$//; s/[[:space:]]#.*$//; s/[[:space:]]*$//')
+
 	case "${vpath}" in
 		/sdcard) vpath="/storage/emulated/0" ;;
 		/sdcard/*) vpath="/storage/emulated/0${vpath#/sdcard}" ;;
 	esac
-	while [ "${vpath}" != "/" ] && [ "${vpath%/}" != "${vpath}" ]; do
+	while [ "${#vpath}" -gt 1 ] && [ "${vpath%/}" != "${vpath}" ]; do
 		vpath=${vpath%/}
 	done
 
 	case "${vpath}" in
+		/)
+			nmfh_log "SKIP custom whiteout refused root path: /"
+			return 0
+			;;
 		/*) ;;
 		*)
 			nmfh_log "SKIP custom whiteout invalid path: ${vpath}"
@@ -1073,16 +1150,25 @@ nmfh_apply_whiteout_line() {
 
 	uid_spec=""
 	excl_spec=""
-	for arg in "$@"; do
-		case "${arg}" in
-			!*) excl_spec=${arg#!} ;;
-			*) [ -z "${uid_spec}" ] && uid_spec=${arg} ;;
+	if [ -n "${rest}" ]; then
+		case "$-" in
+			*f*) _had_noglob=1 ;;
+			*) _had_noglob=0; set -f ;;
 		esac
-	done
+		# shellcheck disable=SC2086
+		set -- ${rest}
+		[ "${_had_noglob}" = "0" ] && set +f
+		for arg in "$@"; do
+			case "${arg}" in
+				!*) excl_spec=${arg#!} ;;
+				*) [ -z "${uid_spec}" ] && uid_spec=${arg} ;;
+			esac
+		done
+	fi
 
 	[ -z "${uid_spec}" ] && uid_spec="${USER_APP_UID_RANGE}"
 
-  uid_targets=""
+	uid_targets=""
 	if nmfh_is_pkg_name "${uid_spec}"; then
 		nmfh_load_pkg_cache
 		resolved=$(nmfh_resolve_pkg_uids "${uid_spec}")
@@ -1090,12 +1176,13 @@ nmfh_apply_whiteout_line() {
 			nmfh_log "SKIP custom whiteout ${vpath}: package not found (${uid_spec})"
 			return 0
 		fi
-    uid_targets="${resolved}"
+		uid_targets="${resolved}"
 	else
 		uid_targets="${uid_spec}"
 	fi
 
-	excl_range=""
+	excl_intervals=""
+	excl_count=0
 	if [ -n "${excl_spec}" ]; then
 		if nmfh_is_pkg_name "${excl_spec}"; then
 			nmfh_load_pkg_cache
@@ -1103,8 +1190,10 @@ nmfh_apply_whiteout_line() {
 			if [ -z "${resolved_excl}" ]; then
 				nmfh_log "WARN custom whiteout ${vpath}: excluded package not found (${excl_spec}), applying without exclusion"
 			else
-				first_excl=${resolved_excl%% *}
-				excl_range="${first_excl}-${first_excl}"
+				for _exu in ${resolved_excl}; do
+					excl_intervals="${excl_intervals}${_exu} ${_exu}${NMFH_NL}"
+					excl_count=$((excl_count + 1))
+				done
 			fi
 		else
 			case "${excl_spec}" in
@@ -1113,72 +1202,83 @@ nmfh_apply_whiteout_line() {
 						nmfh_log "SKIP custom whiteout ${vpath}: invalid excluded range (${excl_spec})"
 						return 0
 					fi
-					excl_range="${NMFH_RANGE_LO}-${NMFH_RANGE_HI}"
+					excl_intervals="${NMFH_RANGE_LO} ${NMFH_RANGE_HI}${NMFH_NL}"
+					excl_count=1
 					;;
 				*[!0-9]* | '')
 					nmfh_log "SKIP custom whiteout ${vpath}: invalid excluded UID (${excl_spec})"
 					return 0
 					;;
 				*)
-					excl_range="${excl_spec}-${excl_spec}"
+					excl_intervals="${excl_spec} ${excl_spec}${NMFH_NL}"
+					excl_count=1
 					;;
 			esac
 		fi
 	fi
 
-	set -f
-	for target in ${uid_targets}; do
-		rec_mode=""
-		rec_uid=""
-		rec_excl="-"
-		set --
+	case "$-" in
+		*f*) _had_noglob=1 ;;
+		*) _had_noglob=0; set -f ;;
+	esac
 
+	for target in ${uid_targets}; do
+		_specs=""
 		case "${target}" in
 			all)
-				set -- "$@" --uid-range all
-				rec_mode="range"
-				rec_uid="all"
+				if [ "${excl_count}" -eq 0 ]; then
+					_specs="range all -"
+				elif [ "${excl_count}" -eq 1 ]; then
+					_ex_pair=$(printf '%s' "${excl_intervals}" | tr '\n' ' ')
+					_ex_lo=${_ex_pair%% *}
+					_ex_hi=${_ex_pair#* }
+					_ex_hi=${_ex_hi%% *}
+					_specs="range all ${_ex_lo}-${_ex_hi}"
+				else
+					_specs=$(nmfh_subtract_intervals 0 2147483647 "${excl_intervals}")
+				fi
 				;;
 			*-*)
 				if ! nmfh_parse_uid_range "${target}"; then
 					nmfh_log "SKIP custom whiteout ${vpath}: invalid UID range (${target})"
 					continue
 				fi
-				if [ "${NMFH_RANGE_LO}" -eq "${NMFH_RANGE_HI}" ] && [ -z "${excl_range}" ]; then
-					set -- "$@" --uid "${NMFH_RANGE_LO}"
-					rec_mode="uid"
-					rec_uid="${NMFH_RANGE_LO}"
-				else
-					set -- "$@" --uid-range "${NMFH_RANGE_LO}-${NMFH_RANGE_HI}"
-					rec_mode="range"
-					rec_uid="${NMFH_RANGE_LO}-${NMFH_RANGE_HI}"
-				fi
+				_specs=$(nmfh_subtract_intervals "${NMFH_RANGE_LO}" "${NMFH_RANGE_HI}" "${excl_intervals}")
 				;;
 			*[!0-9]* | '')
 				nmfh_log "SKIP custom whiteout ${vpath}: invalid target (${target})"
 				continue
 				;;
 			*)
-				set -- "$@" --uid "${target}"
-				rec_mode="uid"
-				rec_uid="${target}"
+				_specs=$(nmfh_subtract_intervals "${target}" "${target}" "${excl_intervals}")
 				;;
 		esac
 
-		if [ -n "${excl_range}" ]; then
-			set -- "$@" --uid-excluded "${excl_range}"
-			rec_excl="${excl_range}"
-		fi
+		[ -n "${_specs}" ] || continue
+		printf '%s\n' "${_specs}" | while IFS=' ' read -r rec_mode rec_uid rec_excl; do
+			[ -n "${rec_mode}" ] || continue
+			_eff_excl=""
+			[ "${rec_excl}" != "-" ] && _eff_excl="${rec_excl}"
+			set --
+			if [ "${rec_mode}" = "range" ]; then
+				set -- "$@" --uid-range "${rec_uid}"
+				[ -n "${_eff_excl}" ] && set -- "$@" --uid-excluded "${_eff_excl}"
+			else
+				set -- "$@" --uid "${rec_uid}"
+				rec_excl="-"
+			fi
 
-		err=$("${NM_BIN}" rule add --whiteout "${vpath}" "$@" 2>&1)
-		if [ $? -eq 0 ]; then
-			nmfh_record_rule "${rec_mode}" "${rec_uid}" "${rec_excl}" "${vpath}"
-			nmfh_log "custom whiteout ${vpath} [${rec_uid}${excl_range:+ !${excl_range}}]"
-		else
-			nmfh_log "FAILED custom whiteout ${vpath} [${rec_uid}]${err:+ (${err})}"
-		fi
+			err=$("${NM_BIN}" rule add --whiteout "${vpath}" "$@" 2>&1)
+			if [ $? -eq 0 ]; then
+				nmfh_record_rule "${rec_mode}" "${rec_uid}" "${rec_excl}" "${vpath}"
+				nmfh_log "custom whiteout ${vpath} [${rec_uid}${_eff_excl:+ !${_eff_excl}}]"
+			else
+				nmfh_log "FAILED custom whiteout ${vpath} [${rec_uid}]${err:+ (${err})}"
+			fi
+		done
 	done
-	set +f
+
+	[ "${_had_noglob}" = "0" ] && set +f
 }
 
 nmfh_count_applied_rules() {
