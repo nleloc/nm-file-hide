@@ -226,7 +226,7 @@ fi
 # more thingy :p
 if [ "${config_hide_custom_recovery}" = "1" ]; then
 	nmfh_log "Hiding custom recovery..."
-	recovery_paths="/data/recovery /vendor/bin/install-recovery.sh /system/bin/install-recovery.sh"
+	recovery_paths="/vendor/bin/install-recovery.sh /system/bin/install-recovery.sh"
 	if [ "${config_paths_hiding__non_standard_sdcard}" != "1" ]; then
 		recovery_paths="/storage/emulated/0/Fox /storage/emulated/0/TWRP /storage/emulated/0/PitchBlack ${recovery_paths}"
 	fi
