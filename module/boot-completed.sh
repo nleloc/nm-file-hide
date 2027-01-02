@@ -77,23 +77,46 @@ if [ "${config_hide_addon_d}" = "1" ] \
 	nmfh_ensure_scope_cache "${config_blacklist_mode:-1}" "${config_scope_uids}"
 fi
 
+# load Zygote-mapped files unless strict mode is on
+if [ "${config_custom_rom_strict_mode}" != "1" ]; then
+	if [ "${config_hide_addon_d}" = "1" ] \
+		|| [ "${config_hide_custom_rom_paths}" = "1" ] \
+		|| [ "${config_hide_custom_rom_paths_2}" = "1" ]; then
+		nmfh_load_zygote_paths
+	fi
+fi
+
 ### Custom ROM hiding
 
 # Hide /system/addon.d Path
 if [ "${config_hide_addon_d}" = "1" ] && [ -e "/system/addon.d" ]; then
-  nmfh_log "Hiding /system/addon.d..."
-	nmfh_apply_custom_rom_rule whiteout "/system/addon.d"
+	if [ "${config_custom_rom_strict_mode}" != "1" ] && nmfh_is_zygote_path "/system/addon.d"; then
+		nmfh_log "SKIP zygote-mapped: /system/addon.d"
+	else
+		nmfh_log "Hiding /system/addon.d..."
+		nmfh_apply_custom_rom_rule whiteout "/system/addon.d"
+	fi
 fi
 
 # Hide custom ROM paths
 if [ "${config_hide_custom_rom_paths}" = "1" ]; then
 	nmfh_log "Hiding custom ROM paths..."
-  nmfh_find_custom_rom "" ${PART_ROOTS} | while IFS= read -r path; do
-		[ -n "${path}" ] && nmfh_apply_custom_rom_rule whiteout "${path}"
+	nmfh_find_custom_rom "" ${PART_ROOTS} | while IFS= read -r path; do
+		[ -n "${path}" ] || continue
+		if [ "${config_custom_rom_strict_mode}" != "1" ] && nmfh_is_zygote_path "${path}"; then
+			nmfh_log "SKIP zygote-mapped: ${path}"
+			continue
+		fi
+		nmfh_apply_custom_rom_rule whiteout "${path}"
 	done
 
 	nmfh_find_custom_rom "-maxdepth 1" /data | while IFS= read -r path; do
-		[ -n "${path}" ] && nmfh_apply_custom_rom_rule whiteout "${path}"
+		[ -n "${path}" ] || continue
+		if [ "${config_custom_rom_strict_mode}" != "1" ] && nmfh_is_zygote_path "${path}"; then
+			nmfh_log "SKIP zygote-mapped: ${path}"
+			continue
+		fi
+		nmfh_apply_custom_rom_rule whiteout "${path}"
 	done
 fi
 
@@ -101,7 +124,12 @@ fi
 if [ "${config_hide_custom_rom_paths_2}" = "1" ]; then
 	nmfh_log "Hiding custom ROM paths (extras)..."
 	nmfh_find_custom_rom "" /data/misc /data/dalvik-cache /data/resource-cache | while IFS= read -r path; do
-		[ -n "${path}" ] && nmfh_apply_custom_rom_rule whiteout "${path}"
+		[ -n "${path}" ] || continue
+		if [ "${config_custom_rom_strict_mode}" != "1" ] && nmfh_is_zygote_path "${path}"; then
+			nmfh_log "SKIP zygote-mapped: ${path}"
+			continue
+		fi
+		nmfh_apply_custom_rom_rule whiteout "${path}"
 	done
 fi
 
@@ -116,10 +144,12 @@ fi
 # Hide LineageOS strings (sepolicy.cil, file_contexts, Updater.xml)
 if [ "${config_hide_lineage_strings}" = "1" ]; then
 	nmfh_log "Hiding LineageOS strings..."
-  find ${PART_ROOTS} -type f \( -iname "*sepolicy.cil" -o -iname "*file_contexts" \) 2> /dev/null | while IFS= read -r path; do
+	find ${PART_ROOTS} -type f \( -iname "*sepolicy.cil" -o -iname "*file_contexts" \) 2> /dev/null | while IFS= read -r path; do
 		[ -f "${path}" ] && [ ! -L "${path}" ] || continue
 		if [ "${config_hide_custom_rom_paths}" = "1" ] && nmfh_path_matches_custom_rom "${path}"; then
-			continue
+			if [ "${config_custom_rom_strict_mode}" = "1" ] || ! nmfh_is_zygote_path "${path}"; then
+				continue
+			fi
 		fi
 		if grep -iq "lineage" "${path}" 2> /dev/null; then
 			fake_file=$(nmfh_make_sanitized_file "${path}")
@@ -134,7 +164,9 @@ if [ "${config_hide_lineage_strings}" = "1" ]; then
 	do
 		if [ -f "${updater_xml}" ] && [ ! -L "${updater_xml}" ]; then
 			if [ "${config_hide_custom_rom_paths}" = "1" ] && nmfh_path_matches_custom_rom "${updater_xml}"; then
-				continue
+				if [ "${config_custom_rom_strict_mode}" = "1" ] || ! nmfh_is_zygote_path "${updater_xml}"; then
+					continue
+				fi
 			fi
 			if grep -iq "lineage" "${updater_xml}" 2> /dev/null; then
 				fake_file=$(nmfh_make_sanitized_file "${updater_xml}")
@@ -155,7 +187,9 @@ if [ "${config_hide_lineage_rc}" = "1" ]; then
 		esac
 		[ -f "${path}" ] && [ ! -L "${path}" ] || continue
 		if [ "${config_hide_custom_rom_paths}" = "1" ] && nmfh_path_matches_custom_rom "${path}"; then
-			continue
+			if [ "${config_custom_rom_strict_mode}" = "1" ] || ! nmfh_is_zygote_path "${path}"; then
+				continue
+			fi
 		fi
 		if grep -iq "lineage" "${path}" 2> /dev/null; then
 			fake_file=$(nmfh_make_sanitized_file "${path}")

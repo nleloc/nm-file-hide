@@ -189,6 +189,17 @@
 					<div class="box control-panel">
 						<h3>Custom ROM traces</h3>
 						<div class="box-content">
+							<div class="list-item is-clickable ripple-host" data-switch="custom_rom_strict_mode">
+								<div class="list-item-body">
+									<span class="list-item-title">Strict mode</span>
+									<span class="list-item-sub">Hide Zygote-mapped files, fonts, media, and wallpapers (may cause bootloop or app crashes)</span>
+								</div>
+								<label class="m3-switch" aria-label="Custom ROM strict mode">
+									<input type="checkbox" id="custom_rom_strict_mode" />
+									<span class="m3-switch-track"><span class="m3-switch-thumb"><svg class="icon-off" viewBox="0 -960 960 960" aria-hidden="true"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg><svg class="icon-on" viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg></span></span>
+								</label>
+							</div>
+
 							<div class="list-item is-clickable ripple-host" data-switch="hide_custom_rom_paths">
 								<div class="list-item-body">
 									<span class="list-item-title">Hide custom ROM paths</span>

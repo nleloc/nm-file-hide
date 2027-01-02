@@ -13,6 +13,7 @@ config_paths_hiding__data_local_tmp=0
 config_hide_custom_recovery=0
 
 # Custom ROM Hiding
+config_custom_rom_strict_mode=0
 config_hide_custom_rom_paths=0
 config_hide_custom_rom_paths_2=0
 config_hide_addon_d=0

@@ -632,6 +632,105 @@ nmfh_apply_custom_rom_rule() {
 	nmfh_apply_scoped_rule "${config_blacklist_mode:-1}" "${config_scope_uids}" "$1" "$2" "$3"
 }
 
+# canonicalize Treble partition symlinks and /sdcard
+nmfh_canon_sys_path() {
+	NMFH_CANON_PATH=$1
+	case "${NMFH_CANON_PATH}" in
+		/system/vendor | /system/vendor/*) NMFH_CANON_PATH="/vendor${NMFH_CANON_PATH#/system/vendor}" ;;
+		/system/product | /system/product/*) NMFH_CANON_PATH="/product${NMFH_CANON_PATH#/system/product}" ;;
+		/system/system_ext | /system/system_ext/*) NMFH_CANON_PATH="/system_ext${NMFH_CANON_PATH#/system/system_ext}" ;;
+		/system/odm | /system/odm/*) NMFH_CANON_PATH="/odm${NMFH_CANON_PATH#/system/odm}" ;;
+		/sdcard | /sdcard/*) NMFH_CANON_PATH="/storage/emulated/0${NMFH_CANON_PATH#/sdcard}" ;;
+	esac
+	while [ "${#NMFH_CANON_PATH}" -gt 1 ]; do
+		case "${NMFH_CANON_PATH}" in
+			*/) NMFH_CANON_PATH=${NMFH_CANON_PATH%/} ;;
+			*) break ;;
+		esac
+	done
+}
+
+NMFH_ZYGOTE_PATHS=""
+NMFH_ZYGOTE_PATHS_LOADED=0
+
+# collect files mapped or opened by zygote processes
+nmfh_load_zygote_paths() {
+	[ "${NMFH_ZYGOTE_PATHS_LOADED}" = "1" ] && return 0
+	NMFH_ZYGOTE_PATHS=""
+	NMFH_ZYGOTE_PATHS_LOADED=1
+
+	_zpids=""
+	for _zname in zygote64 zygote; do
+		_zfound=""
+		if [ -x /system/bin/pidof ]; then
+			_zfound=$(/system/bin/pidof "${_zname}" 2> /dev/null)
+		fi
+		if [ -z "${_zfound}" ]; then
+			_zfound=$(pidof "${_zname}" 2> /dev/null)
+		fi
+		[ -n "${_zfound}" ] && _zpids="${_zpids} ${_zfound}"
+	done
+
+	if [ -z "${_zpids}" ]; then
+		_ps_out=$(/system/bin/ps -A -o PID,NAME 2> /dev/null || ps -A 2> /dev/null)
+		if [ -n "${_ps_out}" ]; then
+			_zpids=$(printf '%s\n' "${_ps_out}" | awk '
+				{
+					name = $NF
+					if (name == "zygote" || name == "zygote64") {
+						for (i = 1; i <= NF; i++) {
+							if ($i ~ /^[0-9]+$/) { print $i; break }
+						}
+					}
+				}
+			')
+		fi
+	fi
+
+	_zpids=$(printf '%s\n' ${_zpids} | awk '/^[0-9]+$/ && !seen[$0]++ { printf "%s ", $0 }')
+	[ -n "${_zpids}" ] || return 0
+
+	NMFH_ZYGOTE_PATHS=$(
+		{
+			for _zpid in ${_zpids}; do
+				if [ -r "/proc/${_zpid}/maps" ]; then
+					awk '{
+						idx = index($0, "/")
+						if (idx > 0) print substr($0, idx)
+					}' "/proc/${_zpid}/maps" 2> /dev/null
+				fi
+				for _fd in "/proc/${_zpid}/fd"/*; do
+					[ -L "${_fd}" ] || continue
+					_tgt=$(readlink "${_fd}" 2> /dev/null)
+					case "${_tgt}" in
+						/*) printf '%s\n' "${_tgt}" ;;
+					esac
+				done
+			done
+		} | awk '
+			{
+				sub(/\r$/, "")
+				sub(/ \(deleted\)$/, "")
+				if ($0 !~ /^\//) next
+				if ($0 ~ /^\/(dev|proc|sys|memfd|anon_inode)(\/|$)/) next
+				p = $0
+				if (p ~ /^\/system\/(vendor|product|system_ext|odm)(\/|$)/) sub(/^\/system/, "", p)
+				if (length(p) > 1) sub(/\/+$/, "", p)
+				if (!seen[p]++) print p
+			}
+		'
+	)
+}
+
+nmfh_is_zygote_path() {
+	[ -n "${NMFH_ZYGOTE_PATHS}" ] || return 1
+	nmfh_canon_sys_path "$1"
+	case "${NMFH_NL}${NMFH_ZYGOTE_PATHS}${NMFH_NL}" in
+		*"${NMFH_NL}${NMFH_CANON_PATH}${NMFH_NL}"* | *"${NMFH_NL}${NMFH_CANON_PATH}/"*) return 0 ;;
+	esac
+	return 1
+}
+
 # check whether any component of a path matches CUSTOM_ROM_NAMES (case-insensitive)
 nmfh_path_matches_custom_rom() {
 	printf '%s\n' "$1" | LC_ALL=C grep -qiE "${CUSTOM_ROM_UNIQUE_NAMES}" && return 0
@@ -663,7 +762,14 @@ nmfh_find_custom_rom() {
 	fi
 
 	# group -o branches inside outer parens so -mindepth / extra apply to all branches
-	set -- "$@" "(" "(" "("
+	set -- "$@" "("
+	if [ "${config_custom_rom_strict_mode}" != "1" ]; then
+		set -- "$@" \
+			"(" -type d "(" -iname "fonts" -o -iname "media" ")" -prune ")" \
+			-o "(" -iname "*wallpaper*" -prune ")" \
+			-o "(" -type f "(" -iname "*.ttf" -o -iname "*.otf" -o -iname "*.ttc" ")" ")" -o
+	fi
+	set -- "$@" "(" "("
 	first=1
 	for name in $(printf '%s' "${CUSTOM_ROM_UNIQUE_NAMES}" | tr '|' ' '); do
 		if [ "${first}" = "1" ]; then
